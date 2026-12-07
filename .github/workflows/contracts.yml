@@ -40,6 +40,8 @@ jobs:
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
         run: node scripts/restore.mjs
+      - name: Check contract parsing
+        run: python -m unittest tests/contracts_test.py
       - name: Build contracts
         run: python scripts/contracts.py
       - name: Publish to Firestore

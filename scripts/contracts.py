@@ -5,6 +5,7 @@ For every player on a current NHL roster, find his latest deal and fill in each 
 from the highest-priority source that has it:
 
     1. your edits on the site            (applied in the app; always win)
+       curated corrections               data/contractFixes.json: cited fixes for deals the sources below get wrong
     2. NHL.com team press releases       official; most teams state the average annual value
     3. ProHockeyRumors                   news reports of signings, incl. depth deals (per-player news feeds)
     4. Wikipedia player articles         term and value for bigger deals
@@ -14,6 +15,7 @@ Every value keeps its source, link and date, and disagreements are kept as alter
 
     python3 scripts/contracts.py            # weekly: everything (pages are cached in .cache/contracts)
     python3 scripts/contracts.py --recent   # nightly: only the latest ProHockeyRumors news, applied to last run's file
+    python3 scripts/contracts.py --apply-fixes   # re-apply data/contractFixes.json to public/hockey/contracts.json
 
 Writes public/hockey/contracts.json (published to Firestore by scripts/publish.mjs, which never drops stored values).
 Polite: one request at a time per site with pauses, cached pages reused, and a descriptive User-Agent.
@@ -44,7 +46,7 @@ OUT = ROOT / "public" / "hockey" / "contracts.json"
 PREV = Path(os.environ.get("PREV_DIR", ROOT / "prev")) / "hockey" / "contracts.json"
 UA = {"User-Agent": "hockey-lab-contracts/1.0 (personal, non-commercial research)"}
 CAP = {"season": "20262027", "upper": 104_000_000, "source": "PuckPedia (puckpedia.com/teams), checked 2026-10-12"}
-PRIORITY = {"nhl.com": 2, "ProHockeyRumors": 3, "Wikipedia article": 4, "Wikipedia season page": 5}
+PRIORITY = {"Curated correction": 1, "nhl.com": 2, "ProHockeyRumors": 3, "Wikipedia article": 4, "Wikipedia season page": 5}
 DELAY = {"en.wikipedia.org": 3.0, "www.nhl.com": 2.0, "www.prohockeyrumors.com": 3.0, "api-web.nhle.com": 0.5}
 PAGES = {
     "ANA": "Anaheim Ducks", "BOS": "Boston Bruins", "BUF": "Buffalo Sabres", "CGY": "Calgary Flames", "CAR": "Carolina Hurricanes",
@@ -61,10 +63,13 @@ NUM = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 
 MONEY = r"\$\s?([\d.,]+)\s*(million|MM\b|M\b|K\b)?"
 # a term ("three-year contract"), not a span of time ("one year later", "less than one year", "within two years")
 TERM = r"(?<!than )(?<!within )(?<!over )(?<!about )\b(one|two|three|four|five|six|seven|eight|[1-8])[- ]year\b(?![- ]?s?\s+(?:later|earlier|ago|after|before|prior|removed|since))(?=(?:[^.]|\.(?=\d)){0,45}?\b(?:contract|extension|deal|pact|ELC)\b)"
-SPECULATION = re.compile(r"\b(comparable|could|would|might|may|projected|projection|projects?|projecting|pegged|AFP Analytics|estimated?|estimates|predict\w*|will|likely|expected to|asking|seeking|ask|rumou?r|reportedly looking|in line for|similar to|like\s+[A-Z])", re.I)
+SPECULATION = re.compile(r"\b(comparable|could|would|might|may|expects?|expecting|anticipated?|projected|projection|projects?|projecting|pegged|AFP Analytics|estimated?|estimates|predict\w*|will|likely|expected to|asking|seeking|ask|rumou?r|reportedly looking|in line for|similar to|like\s+[A-Z])", re.I)
 # Sentences that recall an older deal ("originally signed ... in 2019", "the final year of an eight-year contract"): dated by
 # what they say, not by the article's date; dropped when they don't say when
-HIST_REJECT = re.compile(r"\b(originally|at the time of signing|inaugural season|last contract|previous contract|prior contract|years ago)\b", re.I)
+HIST_REJECT = re.compile(r"\b(originally|at the time of signing|inaugural season|last contract|previous contract|prior contract|years ago|"
+                         r"entering|is in the|is now in|in the midst of|years? (?:left|remaining)|remaining on|left on|under contract (?:through|until|for)|"
+                         r"then re-upped|had signed|was signed to|earned (?:a|an|his)|first and only|first (?:multi-year|NHL|one-way) contract|"
+                         r"second (?:multi-year|NHL) contract)\b", re.I)
 ORDINAL = {"first": 1, "second": 2, "third": 3, "fourth": 4, "fifth": 5, "sixth": 6, "seventh": 7, "eighth": 8}
 NAME = re.compile(r"\b[A-Z][a-z]+(?:[- ][A-Z][a-z]+)*\s+[A-Z][a-zA-Z'’-]+")
 
@@ -115,13 +120,16 @@ def get(url: str, max_age_days: float | None, as_json: bool = False, params: dic
         path.parent.mkdir(parents=True, exist_ok=True)
         with gzip.open(path, "wt") as f:
             f.write(r.text)
+        if not as_json and "charset" not in r.headers.get("Content-Type", "").lower():
+            r.encoding = "utf-8"  # no charset given: requests assumes Latin-1 and turns every dash into "â"
         return r.json() if as_json else r.text
     return give_up()
 
 
 def norm(name: str) -> str:
     s = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode().lower()
-    return re.sub(r"[^a-z ]", "", s.replace("-", " ")).strip()
+    s = re.sub(r"\b([a-z])\.\s*(?=[a-z]\b)", r"\1", s)  # initials: Wikipedia's "J. T. Miller" is the NHL's "J.T. Miller"
+    return re.sub(r"\s+", " ", re.sub(r"[^a-z ]", "", s.replace("-", " "))).strip()
 
 
 def strip_markup(s: str) -> str:
@@ -131,11 +139,16 @@ def strip_markup(s: str) -> str:
     s = re.sub(r"\{\{[^{}]*\}\}", "", s)
     s = re.sub(r"\[\[(?:[^|\]]*\|)?([^\]]*)\]\]", r"\1", s)
     s = re.sub(r"'''?|<[^>]+>", "", s)
-    return s.strip()
+    return html.unescape(s).replace("\xa0", " ").strip()  # "$58.17&nbsp;million"
 
 
 def money(num: str, unit: str | None) -> float:
-    v = float(num.replace(",", ""))
+    num = num.rstrip(".,")
+    if "," in num:
+        # thousands groups are three digits; a release's typo ("$9,500,00") drops one: pad the short group
+        head, *groups = num.split(",")
+        num = head + "".join(g.split(".")[0].ljust(3, "0")[:3] + ("." + g.split(".")[1] if "." in g else "") for g in groups)
+    v = float(num)
     return v * 1e6 if unit and unit.lower().startswith("m") else v * 1e3 if unit and unit.lower() == "k" else v
 
 
@@ -159,8 +172,9 @@ def deal_from_text(text: str, following: str = "") -> dict | None:
     nxt = re.search(TERM, after, re.I) or re.search(r"\b(?:one|two|three|four|five|six|seven|eight|[1-8])[- ]years?\b", after, re.I)
     after = after[: nxt.start()] if nxt else after
     text, m = full[a0:cut], re.search(TERM, full[a0:cut], re.I)
-    aav = re.search(r"(?:average annual value|AAV|cap hit|annual average|per season|per year|annually)[^$]{0,30}" + MONEY, text, re.I) \
-        or re.search(MONEY + r"[^.$]{0,20}(?:AAV|cap hit|per season|per year|annually|average annual value)", text, re.I)
+    # "per season for a total value of $1.75MM": the label belongs to a number before it, not to the total after it
+    aav = re.search(r"(?:average annual (?:value|salary)|annual salary|AAV|cap hit|annual average|per season|per year|annually)(?:(?!total|worth a|over )[^$]){0,30}" + MONEY, text, re.I) \
+        or re.search(MONEY + r"[^.$]{0,20}(?:AAV|cap hit|per season|per year|a season|a year|annually|average annual value)", text, re.I)
     v = None
     if aav:
         v = money(aav.group(1), aav.group(2))
@@ -170,6 +184,11 @@ def deal_from_text(text: str, following: str = "") -> dict | None:
         if tot:
             total = money(tot.group(1), tot.group(2).replace("MM", "M") if tot.group(2) else ("M" if "MM" in text[m.end():m.end() + 20] else None))
             v = total / term
+            if term >= 5 and v < 1_500_000 and 1_500_000 <= total <= 21_000_000:
+                v = total  # "an eight-year, $7.25MM contract": no deal that long pays under $1.5M a year; the writer gave the AAV
+    # the season the deal runs through ("through the 2031–32 season", "through 2030-31"): its last season
+    thr = re.search(r"\b(?:through|thru|until|expires? (?:after|following)|runs? to)\s+(?:the\s+(?:end of the\s+)?)?(20\d\d)[–-](?:20)?\d\d\b", text, re.I)
+    end = int(thr.group(1)) if thr else None
     if v is None:  # the cap hit is often its own sentence ("Not yet official, it will carry an AAV worth $13MM")
         later = re.search(r"(?:average annual value|AAV|cap hit|annual average)[^$.]{0,30}" + MONEY, after, re.I)
         if later:
@@ -184,8 +203,11 @@ def deal_from_text(text: str, following: str = "") -> dict | None:
     near = text[max(0, m.start() - 40):m.end() + 60].lower()
     elc = re.search(r"entry[- ]level", near) is not None and "extension" not in near and term <= 3
     reported = re.search(r"expected to (?:sign|agree)|not yet official|reportedly|is set to sign|nearing (?:a|an) ", full + " " + after, re.I) is not None
+    start = int(st.group(1)) if st and "through" not in st.group(0).lower() else int(rng.group(1)) if rng and int(rng.group(2)) - int(rng.group(1)) + 1 == term else None
+    if start is None and end:
+        start = end - term + 1
     return {"term": term, "aav": int(round(v, -3)) if v else None, "ext": "extension" in text.lower(), "reported": reported,
-            "elc": elc, "start": int(st.group(1)) if st and "through" not in st.group(0).lower() else int(rng.group(1)) if rng and int(rng.group(2)) - int(rng.group(1)) + 1 == term else None}
+            "elc": elc, "start": start}
 
 
 # ---------------- Source 5: Wikipedia team season pages ----------------
@@ -281,33 +303,85 @@ def is_bio(text: str | None) -> bool:
 DATE_RX = re.compile(r"\b(?:([A-Z][a-z]+)\s+(\d{1,2}),\s+(\d{4})|(\d{1,2})\s+([A-Z][a-z]+)\s+(\d{4}))")
 
 
-def article_deals(text: str, url: str) -> list[dict]:
+# sentence ends, including after a closing quote ('... look back now." In the following series'), and line breaks
+# (a section heading or a new paragraph is never part of the sentence before it)
+SENT_SPLIT = re.compile(r"(?<=[a-z0-9)%])[.!?][\"”’]?\s+(?=[A-Z\"“])|\s*\n+\s*")
+MONTH_DAY = re.compile(r"\b(?:(" + "|".join(MONTHS) + r")\s+(\d{1,2})\b(?!,?\s+\d{4})|(\d{1,2})\s+(" + "|".join(MONTHS) + r")\b(?!,?\s+\d{4}))")
+
+
+def article_deals(text: str, url: str, today: date | None = None) -> list[dict]:
+    """Deals in a Wikipedia article's prose, each dated by the sentence's own date (or the last one before it)."""
+    today = today or date.today()
+    # sections that never hold his NHL deals, and do mention relatives' and others' ("his brother Colin ... signed ...")
+    cut = re.search(r"^==+\s*(?:Personal life|Personal|Family|International play|International|Career statistics|Awards|Records|See also|References)\b", text, re.M | re.I)
+    text = text[:cut.start()] if cut else text
     plain = strip_markup(re.sub(r"<ref.*?(?:</ref>|/>)", "", text, flags=re.S))
-    out, last_date = [], None
-    for sent in re.split(r"(?<=[a-z0-9)])\.\s+(?=[A-Z])", plain):
+    out, last_date, dated_at = [], None, -9
+    for i, sent in enumerate(SENT_SPLIT.split(plain)):
         dm = DATE_RX.search(sent)
+        md = None if dm else MONTH_DAY.search(sent)
         if dm:
             mo, dd, yy = (dm.group(1), dm.group(2), dm.group(3)) if dm.group(1) else (dm.group(5), dm.group(4), dm.group(6))
             if mo in MONTHS:
-                last_date = date(int(yy), MONTHS[mo], int(dd)).isoformat()
+                last_date, dated_at = date(int(yy), MONTHS[mo], int(dd)).isoformat(), i
+        elif md and last_date:
+            # "On July 1, Reinhart signed ...": the year is the one the text was already in (the next one if the month is earlier)
+            ld = date.fromisoformat(last_date)
+            try:
+                guess = date(ld.year, MONTHS[md.group(1) or md.group(4)], int(md.group(2) or md.group(3)))  # "July 1" / "29 July"
+            except ValueError:
+                guess = None
+            if guess:
+                if guess < ld:
+                    guess = guess.replace(year=ld.year + 1)
+                last_date, dated_at = guess.isoformat(), i
         d = deal_from_text(sent)
         if not d or EUROPE.search(sent):
             continue
-        y = re.findall(r"\b(20[0-3]\d)\b", sent)
-        when = last_date if dm or (last_date and y and last_date[:4] in y) else (f"{y[0]}-07-01" if y else None)
+        # years the sentence mentions as when something happened, not as the season the deal runs through
+        bare = re.sub(r"\b(?:through|thru|until|expires?|ends?|runs? to)\s+(?:the\s+)?(?:end of the\s+)?20\d\d(?:[–-](?:20)?\d\d)?", "", sent, flags=re.I)
+        # (a season, "returned in 2021–22 on a six-year deal", is not when he signed)
+        y = [x for x in re.findall(r"\b(20[0-3]\d)\b(?![–-](?:20)?\d\d)", bare) if int(x) <= today.year]
+        # no date of its own: the narrative's date so far ("On July 22, 2022, Tkachuk was traded ... Tkachuk signed an
+        # eight-year, $76 million contract before being traded"), unless it names a different year
+        # (only right after a dated sentence: articles aren't always told in order)
+        near = last_date and i - dated_at <= 2
+        # (years after the narrative's are draft picks or seasons to come: "two first-round picks (2026 and 2028)")
+        when = last_date if (dm or (md and last_date)) or (near and (not y or min(y) >= last_date[:4])) or (last_date and y and last_date[:4] in y) \
+            else (f"{y[0]}-07-01" if y else None)
+        if when and when > today.isoformat():
+            continue  # a date in the future is a misread season ("through the 2031–32 season"), never a signing
         if when:
             out.append({"source": "Wikipedia article", "url": url, "date": when, "quote": sent.strip()[:240], **d})
     return out
 
 
 # ---------------- Source 2: NHL.com team press releases ----------------
+def release_text(page: str) -> str:
+    """The release's text: the JSON-LD articleBody, decoded as JSON (unicode_escape on UTF-8 bytes turned every dash and
+    accent into mojibake, 'EDMONTON, AB Ã¢ÂÂ The Edmonton Oilers'), else the page with tags removed."""
+    m = re.search(r'"articleBody":"((?:[^"\\]|\\.)*)"', page, re.S)
+    body = None
+    if m:
+        try:
+            body = json.loads('"' + m.group(1) + '"')
+        except ValueError:
+            body = m.group(1).encode().decode("unicode_escape", "ignore").encode("latin-1", "ignore").decode("utf-8", "ignore")
+    text = html.unescape(body if body is not None else re.sub(r"<[^>]+>", " ", page))
+    if re.search("[\u00c2\u00c3\u00e2][\u0080-\u00bf]", text):  # UTF-8 read as Latin-1 (pages cached before the fix)
+        try:
+            text = text.encode("latin-1").decode("utf-8")
+        except (UnicodeEncodeError, UnicodeDecodeError):
+            pass
+    text = re.sub(r"([a-z.])[\"“](?=[A-Z])", r"\1. ", text)  # 'extension."Since joining' -> two sentences
+    return " ".join(text.replace("*", "").replace("\\", " ").split())
+
+
 def release_deal(url: str) -> dict | None:
     page = get(url, None)  # a press release doesn't change
     if not page:
         return None
-    m = re.search(r'"articleBody":"(.*?)","', page, re.S)
-    text = html.unescape(m.group(1).encode().decode("unicode_escape", "ignore") if m else re.sub(r"<[^>]+>", " ", page))
-    text = " ".join(text.replace("*", "").split())
+    text = release_text(page)
     for para in re.split(r"(?<=[a-z0-9)])\.\s+(?=[A-Z])", text)[:6]:  # the deal is in the opening lines
         d = deal_from_text(para)
         if d:
@@ -355,34 +429,68 @@ def deal_date(text: str, item_date: str, d: dict) -> str | None:
     for 'the final year of an eight-year contract'. None when it recalls an older deal without saying when."""
     day = date.fromisoformat(item_date)
     season = day.year if day.month >= 7 else day.year - 1  # the season the article is about
+    # where he is in the deal: 'the final year of an eight-year contract', 'entering the final season of',
+    # 'in year two of', 'the penultimate season of', 'entering its fourth season': the deal started seasons ago
+    nth = "final|last|penultimate|" + "|".join(ORDINAL)
+    of_deal = r" of (?:an? |his |the |this )?(?:[\w$.,()-]+ ){0,4}?(?:contract|deal|extension|pact|ELC)\b"  # not "final season of RFA eligibility"
+    m = re.search(r"\b(" + nth + r") (?:year|season|campaign)" + of_deal, text, re.I) \
+        or re.search(r"\b(?:in |entering )?year (one|two|three|four|five|six|seven|eight|[1-8])" + of_deal, text, re.I) \
+        or re.search(r"\bentering (?:its|his|the) (" + nth + r") (?:year|season)\b", text, re.I)
+    if m and d.get("term"):
+        w = m.group(1).lower()
+        k = d["term"] if w in ("final", "last") else d["term"] - 1 if w == "penultimate" else ORDINAL.get(w) or NUM.get(w) or int(w)
+        # "entering" before the season starts (in the summer) is about the coming season
+        d["start"] = season - k + 1
+        return f"{d['start'] - (1 if d.get('ext') else 0)}-07-01" if d["start"] < season else item_date
     m = re.search(r"\b(" + "|".join(MONTHS) + r")\s+(\d{1,2}),\s+(20\d\d)", text)
     if m:
         when = date(int(m.group(3)), MONTHS[m.group(1)], int(m.group(2)))
         if when < day - timedelta(days=60):
             return when.isoformat()
-    m = re.search(r"\b(?:in|back in|signed in|during|of)\s+(20\d\d)\b(?![–-])", text)
-    if m and int(m.group(1)) < day.year:
+    # "signed with New York in June 2025", "In 2024, the Blackhawks signed ...", "back in 2019"
+    m = re.search(r"\b(?:in|back in|signed in|during|of)\s+(?:(" + "|".join(MONTHS) + r")\s+)?(20\d\d)\b(?![–-])", text, re.I)
+    if m and int(m.group(2)) <= day.year:
+        when = date(int(m.group(2)), MONTHS.get((m.group(1) or "").capitalize(), 7), 1)
+        if when < day - timedelta(days=60):
+            return when.isoformat()
+    # "signed before the 2021-22 campaign"
+    m = re.search(r"\b(?:before|prior to|ahead of) the (20\d\d)[–-](?:20)?\d\d (?:season|campaign)\b", text, re.I)
+    if m and int(m.group(1)) < season:
+        d["start"] = int(m.group(1))
         return f"{m.group(1)}-07-01"
-    if re.search(r"\blast (?:summer|offseason|off-season)\b", text, re.I):
-        return f"{day.year - 1}-07-01"
-    m = re.search(r"\b(final|last|" + "|".join(ORDINAL) + r") year of (?:an? |his )?", text, re.I)
-    if m and d.get("term"):
-        k = d["term"] if m.group(1).lower() in ("final", "last") else ORDINAL[m.group(1).lower()]
-        d["start"] = season - k + 1
+    if re.search(r"\b(?:last|this past) (?:summer|offseason|off-season)\b", text, re.I):
+        return f"{day.year if day.month >= 9 else day.year - 1}-07-01"  # written in November: this year's; in May: last year's
+    if re.search(r"\bfor this season\b|\bwhich began this season\b", text, re.I) and d.get("term"):
+        d["start"] = season  # "a one-year, $1MM contract for this season", written in March
         return item_date
     if HIST_REJECT.search(text):
         return None
     return item_date
 
 
+SIGN_TITLE = re.compile(r"\b(?:re-)?(?:sign|signs|signing|extend|extends|extension|agree|agrees|ink|inks|contract|deal|terms)\b", re.I)
+# a signing told as news ("have signed", "announced", "agreed to terms"), as opposed to a recap of a deal in a post
+# about something else ("Anaheim then re-upped him on a two-year extension")
+ANNOUNCE = re.compile(r"\b(?:have|has|’ve|'ve)\s+(?:re-)?(?:signed|inked|extended|agreed|come to terms|re-upped)\b|\bannounced?\b|\bagreed? to terms\b|"
+                      r"\breportedly signing\b|\bofficial\b|\bper (?:a )?team (?:release|announcement)\b|\bteam release\b", re.I)
+
+
 def phr_deals(name: str, items: list[dict]) -> list[dict]:
-    """Deals in news posts, only from sentences that name the player (roundup posts cover many players)."""
+    """Deals in news posts, only from sentences that name the player (roundup posts cover many players). A deal dated by
+    the post itself (not by what the sentence says) must come from a post about his signing, or be told as news."""
     last = norm(name).split()[-1]
     out = []
     for it in items:
         sents = re.split(r"(?<=[a-z0-9)])\.\s+(?=[A-Z])", it["text"])
+        signing_post = bool(re.search(r"\b" + re.escape(last) + r"s?\b", norm(it.get("title", "")))) and SIGN_TITLE.search(it.get("title", "")) is not None
         for si, sent in enumerate(sents):
-            if last not in norm(sent) or EUROPE.search(sent):
+            ns = norm(sent)
+            at = re.search(r"\b" + re.escape(last) + r"s?\b", ns)  # a whole word: "Reilly" is not in "O'Reilly"
+            if not at or EUROPE.search(sent):
+                continue
+            # another rostered player named before him is the sentence's subject ("Durzi signed a four-year ... too high
+            # for Spence"; "signed forward Travis Boyd to a one-year ..., forward Dakota Mermis ...")
+            if any(re.search(r"\b" + re.escape(l) + r"s?\b", ns[:at.start()]) for l in OTHER_LAST if l != last and l not in norm(name).split()):
                 continue
             # "X are expected to sign Y to a seven-year extension, Friedman reports": an insider-reported agreement, not a guess
             if re.search(r"\b(?:report|according to|Friedman|LeBrun|Seravalli|Dreger|McKenzie|Pagnotta|Johnston)", sent, re.I):
@@ -390,9 +498,11 @@ def phr_deals(name: str, items: list[dict]) -> list[dict]:
             sp = SPECULATION.search(sent)
             part = sent[:sp.start()] if sp else sent  # "signed a one-year deal for $12MM, where he will exceed $15MM" -> the fact only
             d = deal_from_text(part, ". ".join(sents[si + 1:si + 4]))  # the cap hit is often in the next sentence
+            if d and d.get("term") is None and not re.search(r"entry", it.get("title", ""), re.I) and not ANNOUNCE.search(part):
+                continue  # "beyond his entry-level contract, this is the longest ...": a mention, not the deal
             if d and re.search(r"\bsign|extension|agree|inked|deal|contract\b", part, re.I):
                 when = deal_date(part, it["date"], d)
-                if when is None:
+                if when is None or (when == it["date"] and not d.get("start") and not signing_post and not ANNOUNCE.search(part)):
                     continue
                 if when != it["date"]:
                     d = {**d, "ext": False} if "extension" not in part.lower() else d
@@ -403,6 +513,20 @@ def phr_deals(name: str, items: list[dict]) -> list[dict]:
                     continue
                 out.append({"source": "ProHockeyRumors", "url": it["url"], "date": when, "quote": part[:240], **d})
                 break
+        else:
+            # a post about his signing that names him in the title, then says "has signed the center to a five-year,
+            # $22.5MM contract": the deal in its opening sentences, when they name no other player
+            if signing_post and not SPECULATION.search(it["title"]):
+                for si, sent in enumerate(sents[:5]):
+                    ns = norm(sent)
+                    if any(re.search(r"\b" + re.escape(l) + r"s?\b", ns) for l in OTHER_LAST if l != last and l not in norm(name).split()):
+                        continue
+                    sp = SPECULATION.search(sent)
+                    part = sent[:sp.start()] if sp else sent
+                    d = deal_from_text(part, ". ".join(sents[si + 1:si + 4]))
+                    if d and re.search(r"\bsign|extension|agree|inked\b", part, re.I) and not HIST_REJECT.search(part):
+                        out.append({"source": "ProHockeyRumors", "url": it["url"], "date": it["date"], "quote": part[:240], **d})
+                        break
     return out
 
 
@@ -411,8 +535,11 @@ def start_season(d: dict) -> tuple[int, bool]:
     if d.get("start"):
         return d["start"], False
     day = date.fromisoformat(d["date"])
-    start = day.year + (1 if d.get("ext") and day.month >= 7 else 0)
-    if not d.get("ext") and day.month <= 2:
+    # a multi-year deal signed from November to February is an extension whatever the sentence calls it (free agents
+    # and holdouts sign by October; mid-season signings of more than a year are teams locking up their own players)
+    ext = d.get("ext") or (day.month in (11, 12, 1, 2) and (d.get("term") or 0) >= 2 and not d.get("elc"))
+    start = day.year + (1 if ext and day.month >= 7 else 0)
+    if not ext and day.month <= 2:
         start = day.year - 1
     return start, day.month >= 9 or day.month <= 2
 
@@ -429,8 +556,9 @@ def elc_years(born: str | None, signed: str) -> int | None:
     return 3 if age <= 21 else 2 if age <= 23 else 1
 
 
-def summarize(deals: list[dict], cur_start: int) -> dict | None:
-    """The newest deal in `deals`, its fields filled from the highest-priority source that reported it."""
+def summarize(deals: list[dict], cur_start: int, player: dict | None = None, games=None) -> dict | None:
+    """The newest deal in `deals`, its fields filled from the highest-priority source that reported it. player and
+    games (see resolve) let an entry-level deal before it be read with its slides."""
     if not deals:
         return None
     latest = max(deals, key=lambda d: (d["date"], -PRIORITY[d["source"]]))
@@ -443,11 +571,19 @@ def summarize(deals: list[dict], cur_start: int) -> dict | None:
     # Called an "extension" but signed after his previous deal had already run out (an RFA re-signing in
     # September, say): it covers the season about to start, not the next one.
     older = [d for d in deals if date.fromisoformat(d["date"]) < day - timedelta(days=150) and d.get("term")]
-    if not (s and s.get("start")) and older and latest.get("ext") and day.month >= 7:
-        prev = max(older, key=lambda d: d["date"])
-        prev_start, _ = start_season(prev)
-        if prev_start + prev["term"] - 1 < day.year:
+    if not (s and s.get("start")) and older:
+        prev = summarize(older, cur_start, player, games)  # the deal before, resolved by the same rules
+        if prev["elc"] and player and games is not None:
+            prev = adjust_elc({**prev, "born": player.get("born")}, games(), cur_start)  # when it really ran out
+        prev_end = prev["end"]
+        season = day.year if day.month >= 7 else day.year - 1  # the season under way (or about to start) when he signed
+        if latest.get("ext") and 7 <= day.month <= 10 and prev_end < day.year:  # a re-signing after it ran out (summer, or a holdout)
             start = day.year
+        elif prev_end >= season and not latest.get("elc") and not 7 <= day.month <= 8:
+            # his previous deal still covered the season he signed in: whatever the sentence called it, this one is an
+            # extension and starts the season after ("Barkov signed an eight-year contract" in October 2021 -> 2022-23).
+            # Not in July or August: that's free agency, and a deal "still running" then is more often a misread one.
+            start, guessed = max(start, season + 1), False
     out = {"term": t["term"], "signed": latest["date"], "start": start, "end": start + t["term"] - 1, "startGuessed": guessed,
            "elc": t["term"] <= 3 and any(d.get("elc") for d in same), "reported": all(d.get("reported") for d in same), "aav": None, "src": {"term": {"source": t["source"], "url": t["url"], "date": t["date"]}}, "alts": []}
     if a and out["elc"] and a["aav"] > ELC_MAX:
@@ -460,7 +596,9 @@ def summarize(deals: list[dict], cur_start: int) -> dict | None:
     return out
 
 
-def resolve(player: dict, deals: list[dict], cur_start: int) -> dict:
+def resolve(player: dict, deals: list[dict], cur_start: int, games=None) -> dict:
+    """His current deal (and a signed extension that starts later, as `next`). games: a function returning his NHL
+    games by season, for entry-level deals (see adjust_elc)."""
     elc_dates = sorted(d["date"] for d in deals if d.get("elc") and d.get("date"))
     for d in deals:
         # an entry-level deal with no stated length gets the CBA length for his age; only the first one he signed
@@ -470,29 +608,88 @@ def resolve(player: dict, deals: list[dict], cur_start: int) -> dict:
     row = {**player, "term": None, "signed": None, "start": None, "end": None, "aav": None, "status": "unknown",
            "startGuessed": False, "elc": False, "src": {}, "alts": []}
     deals = [d for d in deals if d.get("date") and d.get("term")]
-    main = summarize(deals, cur_start)
+    if player.get("born"):
+        b = date.fromisoformat(player["born"])
+        deals = [d for d in deals if d["date"] >= date(b.year + 17, 1, 1).isoformat()]  # nobody signs an NHL deal before 17
+    main = summarize(deals, cur_start, player, games)
     if not main:
         return row
     nxt = None
     if main["start"] > cur_start:
-        # an extension that hasn't started: this season is still played on the deal before it
+        # an extension that hasn't started: this season is still played on the deal before it. That deal is the
+        # current one even when its seasons look short (an entry-level deal that slid is checked below); an
+        # extension is never shown as the deal he's playing on now.
         before = [d for d in deals if date.fromisoformat(d["date"]) < main["_day"] - timedelta(days=30)]
-        cur = summarize(before, cur_start)
-        if cur and cur["start"] <= cur_start <= cur["end"]:
+        cur = summarize(before, cur_start, player, games)
+        if cur:
             main, nxt = cur, main
     main.pop("_day", None)
     row.update(main, status="signed" if main["end"] >= cur_start else "expired?")
+    if games is not None and row.get("elc"):
+        adjust_elc(row, games(), cur_start)
     if nxt:
         nxt.pop("_day", None)
         row["next"] = {k: nxt.get(k) for k in ("term", "signed", "start", "end", "aav", "elc", "reported", "src")}
     return row
 
 
+def memo(fn):
+    """fn(), called at most once."""
+    box = []
+    return lambda: box[0] if box else (box.append(fn()) or box[0])
+
+
 def nhl(url: str, max_age: float = 0.5):
     return get(f"https://api-web.nhle.com/v1/{url}", max_age, as_json=True)
 
 
+def nhl_games(pid: int) -> dict[int, int]:
+    """NHL regular-season games played by season (start year), from the player's NHL.com page data."""
+    d = nhl(f"player/{pid}/landing", 7) or {}
+    out: dict[int, int] = {}
+    for s in d.get("seasonTotals", []):
+        if s.get("leagueAbbrev") == "NHL" and s.get("gameTypeId") == 2:
+            y = int(str(s["season"])[:4])
+            out[y] = out.get(y, 0) + (s.get("gamesPlayed") or 0)
+    return out
+
+
+def age_on(born: str, day: date) -> int:
+    b = date.fromisoformat(born)
+    return day.year - b.year - ((day.month, day.day) < (b.month, b.day))
+
+
+def adjust_elc(row: dict, games: dict[int, int] | None, cur_start: int) -> dict:
+    """The seasons an entry-level deal really covers, by the CBA's rules and his NHL games (public NHL stats):
+    - signed late in a season (March to June) and played NHL games that season: that season was the deal's first ("burned");
+    - the 'slide': a player 18 or 19 (as of September 15) who plays fewer than 10 NHL games in a season doesn't use up
+      that year; the deal is pushed back a season, at most twice. Only finished seasons count.
+    Sets start/end (term unchanged) and `slid` (seasons pushed back)."""
+    if not row.get("elc") or not row.get("start") or not row.get("term") or games is None or row.get("src", {}).get("term", {}).get("source") == "Curated correction":
+        return row
+    start = row["start"]
+    signed = date.fromisoformat(row["signed"]) if row.get("signed") else None
+    if signed and 3 <= signed.month <= 6 and start == signed.year and games.get(signed.year - 1, 0) > 0:
+        start = signed.year - 1
+        row["startGuessed"] = False
+    slid = 0
+    if row.get("born"):
+        s = start + (1 if start != row["start"] else 0)  # a burned season was played, it doesn't slide
+        while slid < 2 and s < cur_start and age_on(row["born"], date(s, 9, 15)) <= 19 and games.get(s, 0) < 10:
+            slid, s = slid + 1, s + 1
+    row.update(start=start + slid, end=start + slid + row["term"] - 1)
+    if slid:
+        row["slid"] = slid
+    if row.get("status") in ("signed", "expired?"):
+        row["status"] = "signed" if row["end"] >= cur_start else "expired?"
+    return row
+
+
 def main() -> None:
+    if "--apply-fixes" in sys.argv:  # re-apply data/contractFixes.json to the last built list, no fetching
+        write(json.loads(OUT.read_text()))
+        print("applied curated corrections to", OUT)
+        return
     recent = "--recent" in sys.argv
     cur = str(nhl("club-schedule-season/DET/now")["currentSeason"])
     cur_start = int(cur[:4])
@@ -521,7 +718,7 @@ def main() -> None:
             ds = phr_deals(p["name"], [it for it in items if norm(p["name"]).split()[-1] in norm(it["title"])])
             old = by_id.get(pid)
             if ds and (not old or not old.get("signed") or ds[0]["date"] > old["signed"]):
-                new = resolve(p, ds, cur_start); n += 1
+                new = resolve(p, ds, cur_start, memo(lambda pid=pid: nhl_games(pid))); n += 1
                 if old and old.get("status") == "signed" and (new.get("start") or 0) > cur_start and (old.get("start") or 0) <= cur_start:
                     # an extension in the news: this season's deal stays, the extension goes alongside it
                     old.update(team=p["team"], next={k: new.get(k) for k in ("term", "signed", "start", "end", "aav", "elc", "reported", "src")})
@@ -573,8 +770,10 @@ def main() -> None:
                             deals.append({**d, "date": d["date"] or x["date"]}); counts["nhl.com"] += 1
                             break
         # Source 3: ProHockeyRumors, when the cap hit is still missing or the deal may be newer than what we know
-        cand = resolve(p, deals, cur_start)
-        if not cand["aav"] or cand["status"] != "signed":
+        games = memo(lambda pid=pid: nhl_games(pid))
+        cand = resolve(p, deals, cur_start, games)
+        # (also when the deal ends this season, or the best we have is an extension: the news may have the deal he's on)
+        if not cand["aav"] or cand["status"] != "signed" or (cand["end"] or 0) <= cur_start or (cand["start"] or 0) > cur_start:
             items = phr_items(f"https://www.prohockeyrumors.com/players/{phr_slug(p['name'])}/feed", 7)
             ds = phr_deals(p["name"], items)
             if not ds and items and cand["signed"] and items[-1]["date"] > cand["signed"]:
@@ -585,10 +784,15 @@ def main() -> None:
                         break
             if ds:
                 deals += ds; counts["ProHockeyRumors"] += 1
-        players.append(resolve(p, deals, cur_start))
+        players.append(resolve(p, deals, cur_start, games))
         if i % 100 == 99:
             print(f"  {i + 1}/{len(rosters)} players ({fetched['network']} pages fetched, {fetched['cache']} from cache)")
 
+    # players on no current roster (long-term injured reserve, say) whose deal still runs: kept from the last run
+    have = {r["id"] for r in players}
+    for r in (prev or {}).get("players", []):
+        if r.get("id") not in have and r.get("status") == "signed" and (r.get("end") or 0) >= cur_start:
+            players.append({**r, "onRoster": False})
     block = (prev or {}).get("block", [])
     out = {"asOf": date.today().isoformat(), "builtAt": datetime.now(timezone.utc).isoformat(), "season": cur, "cap": CAP, "priority": PRIORITY,
            "sources": {"term": "NHL.com team releases, ProHockeyRumors, Wikipedia (CC BY-SA)", "aav": "NHL.com team releases, ProHockeyRumors, Wikipedia (CC BY-SA)",
@@ -652,13 +856,91 @@ def provenance(out: dict) -> dict:
     return out
 
 
+FIXES = Path(os.environ.get("CONTRACT_FIXES", ROOT / "data" / "contractFixes.json"))
+FIX_SOURCE = "Curated correction"
+DEAL_FIELDS = ("term", "signed", "start", "end", "aav", "elc")
+
+
+def load_fixes(path: Path = FIXES) -> list[dict]:
+    try:
+        return json.loads(path.read_text()).get("fixes", [])
+    except (OSError, ValueError):
+        return []
+
+
+def apply_fixes(out: dict, fixes: list[dict] | None = None) -> dict:
+    """Curated, source-backed corrections (data/contractFixes.json) for deals the scraped sources get wrong. They rank
+    above every scraped source and below the owner's edits on the site (applied in the app). A fix gives way when the
+    sources find a deal signed after the fix was checked (a new contract; or an extension, which then goes alongside the
+    fix as `next`).
+    A fix for a player on no roster list (injured reserve) adds his row."""
+    fixes = load_fixes() if fixes is None else fixes
+    cur_start = int(str(out.get("season", "0"))[:4])
+    rows = {r["id"]: r for r in out.get("players", [])}
+    for fx in fixes:
+        src = {"source": FIX_SOURCE, "url": fx.get("url"), "date": fx.get("date"), "quote": fx.get("quote") or fx.get("note")}
+        r = rows.get(fx["id"])
+        if r is None:
+            r = {"id": fx["id"], "name": fx["name"], "team": fx.get("team"), "pos": fx.get("pos"), "born": fx.get("born"), "onRoster": False,
+                 "term": None, "signed": None, "start": None, "end": None, "aav": None, "status": "unknown", "startGuessed": False,
+                 "elc": False, "src": {}, "alts": []}
+            rows[fx["id"]] = r
+            out.setdefault("players", []).append(r)
+        scraped = {k: r.get(k) for k in DEAL_FIELDS} | {"reported": r.get("reported", False), "src": r.get("src") or {}}
+        # newer: a deal the sources date after the fix was checked (anything signed before then was weighed when it was made)
+        newer = bool(scraped["signed"] and scraped["signed"] > max(fx.get("checked") or "", fx.get("signed") or ""))
+        if newer and (scraped["start"] or 0) <= cur_start <= (scraped["end"] or 0):
+            continue  # the sources found a deal signed since the fix that covers this season: the fix is out of date
+        same_deal = scraped["signed"] == fx.get("signed") or (scraped["start"], scraped["term"]) == (fx.get("start"), fx.get("term"))
+        r.update({k: fx[k] for k in DEAL_FIELDS if fx.get(k) is not None})
+        r["src"] = {"term": dict(src)}
+        if fx.get("aav") is not None:
+            r["src"]["aav"] = {**src, "url": fx.get("aavUrl") or src["url"], "quote": fx.get("aavQuote") or src["quote"]}
+        elif same_deal and scraped["aav"] and scraped["src"].get("aav"):
+            r["src"]["aav"] = scraped["src"]["aav"]  # the fix corrects the seasons only: the scraped cap hit stands
+        else:
+            r["aav"] = None  # the scraped cap hit belonged to another deal
+        r.update(startGuessed=False, alts=[], reported=False, curated=True)
+        r.pop("slid", None)
+        nxt = fx.get("next", "keep")
+        if newer and nxt in ("keep", None):
+            nxt = scraped  # the sources' newer deal starts after this season: it's the extension
+        if nxt is None:
+            r.pop("next", None)
+        elif nxt == "keep":
+            if r.get("next") and (r["next"].get("start") or 0) <= (r.get("end") or 0):
+                r.pop("next", None)  # overlaps the corrected deal: it was a misread of it
+        else:
+            n_src = nxt.get("src") or {"term": {"source": FIX_SOURCE, "url": nxt.get("url"), "date": nxt.get("date"), "quote": nxt.get("quote")}}
+            if "src" not in nxt and nxt.get("aav") is not None:
+                n_src["aav"] = {"source": FIX_SOURCE, "url": nxt.get("aavUrl") or nxt.get("url"), "date": nxt.get("date"),
+                                "quote": nxt.get("aavQuote") or nxt.get("quote")}
+            r["next"] = {**{k: nxt.get(k) for k in DEAL_FIELDS}, "reported": bool(nxt.get("reported")), "src": n_src}
+        if r.get("end") is not None:
+            r["status"] = "signed" if r["end"] >= cur_start else "expired?"
+    return out
+
+
+def tag_deals(out: dict) -> dict:
+    """Each cap hit's source records which deal it belongs to (the row's signing date), so a publish that merges over
+    the stored copy can drop a cap hit left over from an older deal (scripts/publish.mjs cleanContracts)."""
+    for r in out.get("players", []):
+        for row in (r, r.get("next") or {}):
+            a = (row.get("src") or {}).get("aav")
+            if a is not None and row.get("signed"):
+                a["deal"] = row["signed"]
+    return out
+
+
 def write(out: dict) -> None:
-    out = provenance(clean(out))
+    out = provenance(tag_deals(clean(apply_fixes(out))))
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(json.dumps(out))
 
 
 def run_logged() -> None:
+    if "--apply-fixes" in sys.argv:
+        return main()  # a local step, not a job run: no run log
     job = "contracts-news" if "--recent" in sys.argv else "contracts"
     started = datetime.now(timezone.utc)
     ok, err, notes, health = True, None, {}, []

@@ -57,6 +57,15 @@ export function cleanContracts(doc) {
     if (r.elc && Number(r.term) > 3) r.elc = false;
     if (r.elc && Number(r.aav) > ELC_MAX) { delete r.aav; if (r.src) delete r.src.aav; r.alts = []; }
     if (r.next?.elc && Number(r.next.term) > 3) r.next.elc = false;
+    // a cap hit kept by the merge from an older deal: tagged with another deal's signing date (src.aav.deal), or, in
+    // rows from before the tag, sourced months before this deal was signed
+    const a = r.src?.aav;
+    const days = (x, y) => (Date.parse(x) - Date.parse(y)) / 864e5;
+    if (r.aav && a && r.signed && ((a.deal && a.deal !== r.signed) || (!a.deal && a.date && days(r.signed, a.date) > 60))) {
+      delete r.aav; delete r.src.aav; r.alts = [];
+    }
+    // an extension that doesn't start after the current deal ends is a misread of it (or the deal it became)
+    if (r.next && r.end != null && (Number(r.next.start) <= Number(r.end) || (r.next.signed && r.signed && r.next.signed < r.signed))) delete r.next;
   }
   return doc;
 }
