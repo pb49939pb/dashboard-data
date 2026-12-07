@@ -32,15 +32,24 @@ REQUEST = re.compile(r"request(?:ed|s|ing)? (?:a |to be )?trade|trade request|as
 TALKS = re.compile(r"trade block|on the block|being shopped|shopping (?:him|the)|listening (?:to|on) offers|fielding (?:calls|offers|interest)|field offers|"
                    r"open to (?:moving|trading|dealing)|exploring (?:a |the )?trade|gauging (?:the )?(?:trade )?(?:market|interest)|made available|"
                    r"is available(?! to the media)|available (?:in|via|for) (?:a )?trade|could be moved|likely to be moved|expected to be moved|trade candidate|"
-                   r"trade chip|trade talks|advanced talks|trade discussions|trade conversations|has been floated|on the (?:trade )?market", re.I)
+                   r"trade chip|trade talks|advanced talks|trade discussions|trade conversations|has been floated|on the (?:trade )?market|"
+                   # the club looking to move him on without the word "trade" (B292, Burakovsky: "the Senators are exploring a
+                   # fresh start for him"; B269, Rust: "will deal if the price is met")
+                   r"(?:explor(?:e|es|ed|ing)|seek(?:s|ing)?|look(?:s|ed|ing)? for|find(?:s|ing)?) (?:him |them )?(?:a |an )?(?:fresh start|change of scenery|new home)|"
+                   r"will (?:deal|move) (?:him|them) if", re.I)
 STAYING = re.compile(r"not (?:available|on the block|being shopped|looking to trade|interested in trading)|no (?:plans|intention) to (?:trade|move)|"
-                     r"untouchable|off the table|won'?t be traded|(?:is|isn'?t) going nowhere|not going anywhere|rescind|withdr[ae]w (?:his|the) (?:trade )?request|"
+                     r"untouchable|off the table|(?:won['’]?t|will not|is not going to|isn['’]?t going to) be (?:traded|moved|dealt)|not being (?:traded|moved|dealt)|"
+                     r"(?:is|isn['’]?t) going nowhere|(?:not|isn['’]?t|aren['’]?t) going anywhere|no (?:intention|plans?) of (?:trading|moving|dealing)|"
+                     r"(?:we['’]re|we are|they['’]re|they are) not trading (?:him|you)|rescind|withdr[ae]w (?:his|the) (?:trade )?request|"
+                     # the request itself denied (B276, Michkov): "have denied that one has been made", "hasn't requested a trade"
+                     r"denie[sd] (?:that )?(?:one|a|any|the) (?:trade )?request|(?:has|have) not (?:formally )?(?:requested|asked for) a trade|"
+                     r"(?:hasn['’]?t|haven['’]?t) (?:formally )?(?:requested|asked for) a trade|no formal (?:trade )?request|"
                      r"signed an? (?:[\w-]+ )?extension|agreed to an? (?:[\w-]+ )?extension|"
                      # a new deal with his own team, or the club saying no, ends a request or holdout too (Nikishin, B168)
-                     r"\bsign(?:s|ed)? (?:[\w.'’-]+ ){1,3}to an? (?:[\w$.,-]+ ){0,4}(?:contract|deal)\b|holdout (?:is over|ends|ended)|"
-                     r"end(?:s|ed)? (?:his|the) holdout|chose not to (?:fulfill|grant|honou?r)|settle[sd]? with|"
+                     r"(?<!to )(?<!would )(?<!could )\bsign(?:s|ed)? (?:[\w.'’-]+ ){1,3}to an? (?:[\w$.,-]+ ){0,4}(?:contract|deal)\b|holdout (?:is over|ends|ended)|"
+                     r"end(?:s|ed)? (?:his|the) holdout|chose not to (?:fulfill|grant|honou?r)|settle[sd]? with\b|(?<!not )(?<!n't )(?<!n’t )(?<!if )\bmatched (?:the |an? |[\w.'’]+['’]s? )?(?:[\w-]+ )?offer sheet|"
                      # "signed a one-year, $3MM deal to remain a Hurricane despite his trade request" (Nikishin, B222)
-                     r"\bsign(?:s|ed)? an? (?:[\w$.,-]+ ){0,4}(?:contract|deal) to (?:remain|stay)", re.I)
+                     r"(?<!to )(?<!would )(?<!could )\bsign(?:s|ed)? an? (?:[\w$.,-]+ ){0,4}(?:contract|deal) to (?:remain|stay)", re.I)
 TRADED = re.compile(r"\b(?:was|has been|had been|got) traded\b|\b(?:have|has|had) (?:officially )?(?:acquired|traded)\b|\bacquired (?!.{0,15}\bif\b)|"
                     r"complete[sd]? (?:a |the )?(?:[\w-]+ )?trade|(?<!be )(?<!to be )\btraded to\b", re.I)
 SPECULATIVE = re.compile(r"\b(?:mock|proposed|poll|hot take|could land|ideal|dream|fantasy|what if|should the|predict)", re.I)  # titles: ideas, not reports
@@ -54,6 +63,12 @@ DENIED = re.compile(r"\b(?:not|never|no|nor|without|whether|if|unless|denie[sd]|
 PAST = re.compile(r"\b(?:years?|decade|half-decade|seasons?) ago\b|\bbefore (?:he|[A-Z][\w'’-]+) (?:landed|was traded|was dealt|joined|arrived)\b|"
                   r"\bwhile (?:he|[A-Z][\w'’-]+) was (?:a|an|with)\b", re.I)
 YEAR = re.compile(r"(?:^|\b(?:back|way back) )in (20\d\d)\b|\bin (20\d\d)\b", re.I)
+# A cue that names a rumour rather than reports one (B276, Michkov): "the trade request rumor", "trade request
+# speculation", "the 'Michkov wants out of Philly' rumors", "'NHL player wants to be traded' news"; or one the same
+# sentence knocks down afterwards ("... thing can be pretty much put to bed", "have denied that one has been made").
+RUMOUR = re.compile(r"^\s*(?:rumou?rs?|speculation|chatter|whispers|narrative)\b|^[^.;:!?]{0,25}?['’\"”]\s*(?:rumou?rs?|speculation|chatter|news|thing|narrative|story)\b", re.I)
+HYPO_BEFORE = re.compile(r"\b(?:if|unless|should)\b[^.;]{0,60}\b(?:were|was|became|becomes|is ever|ever)\b", re.I)
+KNOCKED = re.compile(r"\bput to bed\b|\bnot true\b|\bdenie[sd] (?:that|it|the)|\bshot down\b|\bfalse\b|\bunfounded\b", re.I)
 
 
 SUBORD = re.compile(r"\b(?:than|now that|unlike|after|since|while)\b", re.I)
@@ -71,6 +86,10 @@ def owner(sent: str, cue: re.Match, ms: list[tuple[int, dict]]) -> tuple[int, di
 def current_cue(sent: str, pos: int, end: int, name_pos: int, p: dict, today: date | None = None) -> bool:
     """Whether the cue at sent[pos:end], tied to the player named at name_pos, reports something live about him."""
     if DENIED.search(sent[max(0, pos - 45):pos]) or PAST.search(sent):
+        return False
+    if RUMOUR.search(sent[end:end + 40]) or KNOCKED.search(sent[end:]):
+        return False
+    if HYPO_BEFORE.search(sent[:pos]):  # "if Kuemper were available, he would instantly become the best netminder on the market"
         return False
     y = (today or date.today()).year
     for m in YEAR.finditer(sent):
@@ -108,7 +127,7 @@ CITY = {"ANA": "Anaheim", "BOS": "Boston", "BUF": "Buffalo", "CGY": "Calgary", "
         "STL": "St\\. Louis", "TBL": "Tampa Bay|Tampa", "TOR": "Toronto", "VAN": "Vancouver", "VGK": "Vegas", "WSH": "Washington", "WPG": "Winnipeg", "UTA": "Utah"}
 TEAM_RX = {t: re.compile(r"\b(?:" + "|".join(x for x in (NICK.get(t), CITY.get(t)) if x) + r")\b") for t in C.PAGES}
 CANADA = ["CGY", "EDM", "MTL", "OTT", "TOR", "VAN", "WPG"]
-LIST_CUE = re.compile(r"\b(?:(?:his|the|a|[A-Z][a-z]+'s) (?:initial |original |current |approved |limited |short )*(?:trade |wish |approved )?list|list of (?:approved |acceptable )?teams|approved teams|no-trade|NTC|waive)\b", re.I)
+LIST_CUE = re.compile(r"\b(?:(?:his|the|a|[A-Z][a-z]+['’]s) (?:initial |original |current |approved |limited |short )*(?:trade |wish |approved )?list|list of (?:approved |acceptable )?teams|approved teams|no-trade|NTC|waive)\b", re.I)
 HYPO = re.compile(r"\bif\b|\bunless\b|\bshould\b|\bwould (?:have|need)|\bcould\b", re.I)
 CONTRAST = re.compile(r"\b(?:however|but|while|although|though|whereas)\b", re.I)
 INTEREST = re.compile(r"interest(?:ed)?\b|in contact|going hard|pursu(?:e|ing)|circling|kick(?:ed|ing) (?:the )?tires|inquir(?:ed|ing|ies)|called (?:about|on)|"
@@ -116,11 +135,15 @@ INTEREST = re.compile(r"interest(?:ed)?\b|in contact|going hard|pursu(?:e|ing)|c
                       r"\bin talks\b|sweepstakes|suitor|"
                       # the player's side: "Maple Leafs & Canadiens: Teams That Kucherov Would Consider" (B241)
                       r"would (?:consider|accept|welcome|waive (?:for|to))|open to (?:going to|joining|a move to)", re.I)
-OFF_CUE = re.compile(r"\bnot on\b|isn'?t on|aren'?t on|\bnor\b|does(?: not|n'?t) include|(?:hasn'?t|has not|haven'?t|have not) (?:yet )?(?:opened|expanded|added)|off (?:the|his) list|"
+OFF_CUE = re.compile(r"\bnot on\b|isn['’]?t on|aren['’]?t on|\bnor\b|does(?: not|n['’]?t) include|(?:hasn['’]?t|has not|haven['’]?t|have not) (?:yet )?(?:opened|expanded|added)|off (?:the|his) list|"
                      r"not (?:one of|included|among)|ruled out|excluded|no Canadian|not .{0,30}\bon (?:his|the) list|still off", re.I)
 ON_CUE = re.compile(r"list (?:was|is|includes|included|features|consists of)|on (?:his|the) (?:approved |trade |wish )?list|approved (?:list|teams)? ?(?:includes|of)|"
                     r"willing to (?:waive|go) (?:for|to)|would waive (?:for|to)", re.I)
 SIZE = re.compile(r"\b(?:up to |around |about |roughly )?(\d{1,2}|eight|ten|twelve|fifteen)(?:\s*(?:to|-|or)\s*(\d{1,2}))?\s+teams\b", re.I)
+# A list of teams he'd block, not teams he'd accept (B307, Rakell: "has Chicago on his 8-team NO list", "on his list of
+# eight teams in terms of his 'no' list, not his 'yes' list", "Ottawa is not on Rakell's eight-team no-trade list"):
+# a team on it is ruled out, a team not on it is merely not ruled out, and its size isn't the size of his list.
+NO_LIST = re.compile(r"\bno[-\s]trade list|['‘’\"“]no['’\"”] list|\bno list\b|\bblock(?:s|ed|ing)? (?:a )?(?:trade|deal|move)", re.I)
 WORDS = {"eight": "8", "ten": "10", "twelve": "12", "fifteen": "15"}
 
 
@@ -142,7 +165,10 @@ def list_facts(sent: str, p: dict, it: dict) -> list[dict]:
     own, out = p.get("team"), []
     base = {"date": it["date"], "url": it["url"], "site": it["site"], "quote": " ".join(sent.split())[:260]}
     off = bool(OFF_CUE.search(sent))
-    if off:
+    if NO_LIST.search(sent):
+        if not off:  # named on his no-trade list: ruled out
+            out += [{**base, "kind": "off", "team": t} for t in teams_in(sent, own)]
+        return out
         ts = teams_in(sent, own)
         if re.search(r"Canad(?:a|ian)", sent):
             ts = sorted(set(ts) | set(CANADA))
@@ -151,7 +177,7 @@ def list_facts(sent: str, p: dict, it: dict) -> list[dict]:
         head = CONTRAST.split(sent, maxsplit=1)[0]  # "his list was A, B and C, however D and E have called": only A, B, C
         out += [{**base, "kind": "on", "team": t} for t in teams_in(head, own)]
     m = SIZE.search(sent)
-    if m and re.search(r"list|teams? (?:he'?d|he would)|willing", sent, re.I):
+    if m and re.search(r"list|teams? (?:he['’]?d|he would)|willing", sent, re.I):
         a = WORDS.get(m.group(1).lower(), m.group(1)); b = WORDS.get((m.group(2) or "").lower(), m.group(2))
         out.append({**base, "kind": "size", "size": f"{a}–{b}" if b else a})
     return out
@@ -179,13 +205,21 @@ def mentions(text: str, by_name: dict, known_last: dict) -> list[tuple[int, dict
     hits = []
     for m in C.NAME.finditer(text):
         # "Re Connor Hellebuyck", "Wild GM Bill Guerin": drop leading capitalised words until a known name is left (B232)
+        # Title case runs on past the name too ("Maple Leafs Inform William Nylander He Won't Be Traded", B354):
+        # drop trailing capitalised words as well, keeping the earliest, longest known name
         words = re.sub(r"[’']s$", "", m.group(0)).split()
+        found = None
         for i in range(max(1, len(words) - 1)):
-            p = by_name.get(C.norm(" ".join(words[i:])))
-            if p:
-                at = m.start() + len(" ".join(words[:i])) + (1 if i else 0)
-                hits.append((at, p)); known_last[p["name"].split()[-1]] = p
+            for j in range(len(words), i + 1, -1):
+                p = by_name.get(C.norm(re.sub(r"[’']s$", "", " ".join(words[i:j]))))
+                if p:
+                    found = (i, p); break
+            if found:
                 break
+        if found:
+            i, p = found
+            at = m.start() + len(" ".join(words[:i])) + (1 if i else 0)
+            hits.append((at, p)); known_last[p["name"].split()[-1]] = p
     for last, p in known_last.items():
         for m in re.finditer(r"\b" + re.escape(last) + r"\b", text):
             if not any(q is p and h <= m.start() < h + len(p["name"]) + 1 for h, q in hits):
@@ -235,6 +269,12 @@ def scan(items: list[dict], by_name: dict) -> list[dict]:
                     best = owner(sent, cue, ms)
                     if not best or (kind in ("request", "talks") and not current_cue(sent, pos, cue.end(), best[0], best[1])):
                         continue
+                    # background on how he got to his current team ("Burakovsky is in his first season with Ottawa after
+                    # being acquired from Chicago", "Ottawa acquired Burakovsky at the 2026 NHL Draft") isn't news that he's
+                    # been moved: it ended his entry every time a profile repeated it (B292). A real trade away from his
+                    # team also shows up as a team change on the rosters.
+                    if kind == "traded" and (PAST.search(sent) or (best[1].get("team") and best[1]["team"] in teams_in(sent))):
+                        continue
                     who, via = credit(sent, around)
                     if (best[1]["id"], kind) in seen:
                         # one signal per item; an insider named further down still counts ("Trade Talks Heating Up Around
@@ -264,6 +304,21 @@ def still_reads(x: dict, p: dict, by_name: dict) -> bool:
         if best and best[1]["id"] == p["id"] and current_cue(q, cue.start(), cue.end(), best[0], p):
             return True
     return False
+
+
+def reread_facts(stored: list[dict], p: dict) -> list[dict]:
+    """Trade-list facts stored on earlier nights, read again from their quotes with tonight's rules (B307: a team on his
+    no-trade list was stored as on his list). A fact whose quote no longer yields anything is dropped."""
+    out, seen = [], set()
+    for f in stored:
+        q = f.get("quote") or ""
+        if not q:
+            out.append(f); continue
+        for g in list_facts(q, p, f):
+            k = (g["url"], g["kind"], g.get("team"), g.get("size"))
+            if k not in seen:
+                seen.add(k); out.append(g)
+    return out
 
 
 def build(prev_block: list[dict], signals: list[dict], by_name: dict, today: date, current: dict | None = None) -> list[dict]:
@@ -315,7 +370,7 @@ def build(prev_block: list[dict], signals: list[dict], by_name: dict, today: dat
         lead = next(x for x in pos if x["kind"] == ("request" if request else "talks"))
         # trade list: this run's facts merged with what earlier runs found (one per team; the newest report wins)
         tl = {}
-        for f in ((was or {}).get("tradeList") or {}).get("facts", []) + facts.get(pid, []):
+        for f in reread_facts(((was or {}).get("tradeList") or {}).get("facts", []), p) + facts.get(pid, []):
             k = f["team"] if f["kind"] in ("on", "off") else "size"
             if k not in tl or f["date"] >= tl[k]["date"]:
                 tl[k] = f
@@ -334,7 +389,7 @@ def build(prev_block: list[dict], signals: list[dict], by_name: dict, today: dat
             e["n"] = len(e["urls"]); e["urls"] = sorted(e["urls"])[:6]
         out.append({"id": pid, "name": p["name"], "team": p["team"], "auto": True, "status": "requested trade" if request else "in trade talks",
                     "since": first[:7], "firstSeen": first, "lastSeen": last_pos, "reports": len({x["url"] for x in pos}),
-                    "note": lead["quote"], "src": lead["url"], "sources": [x for x in allsrc if x["kind"] in ("request", "talks")][:40],
+                    "note": lead["quote"], "src": lead["url"], "sources": pos[:40],  # the reports the status and count are taken from (since the last "staying" report), so the card's count and the page's list agree
                     "tradeList": {"facts": sorted(tl.values(), key=lambda f: f["date"], reverse=True)} if tl else None,
                     "linked": sorted(linked.values(), key=lambda e: (-e["n"], e["last"]), reverse=False),
                     "unsigned": not p.get("rostered", True)})

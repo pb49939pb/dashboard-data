@@ -33,10 +33,12 @@ import urllib.parse
 from datetime import date, datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import requests
 
 ROOT = Path(__file__).resolve().parent.parent
+EASTERN = ZoneInfo("America/New_York")
 CACHE = Path(os.environ.get("CONTRACT_CACHE", ROOT / ".cache" / "contracts"))
 OUT = ROOT / "public" / "hockey" / "contracts.json"
 PREV = Path(os.environ.get("PREV_DIR", ROOT / "prev")) / "hockey" / "contracts.json"
@@ -328,7 +330,10 @@ def phr_items(url: str, max_age: float) -> list[dict]:
     for it in re.findall(r"<item>(.*?)</item>", x, re.S):
         title = html.unescape(re.sub(r"<!\[CDATA\[|\]\]>", "", re.search(r"<title>(.*?)</title>", it, re.S).group(1)))
         link = re.search(r"<link>(.*?)</link>", it).group(1)
-        pub = parsedate_to_datetime(re.search(r"<pubDate>(.*?)</pubDate>", it).group(1)).date().isoformat()
+        # the day it was posted in North American Eastern time: feeds stamp posts in UTC, so an evening post carried the
+        # next day's date and the Inside Scoop showed a report dated tomorrow (Kucherov, Nov 4, 2026)
+        pub_at = parsedate_to_datetime(re.search(r"<pubDate>(.*?)</pubDate>", it).group(1))
+        pub = (pub_at.astimezone(EASTERN) if pub_at.tzinfo else pub_at).date().isoformat()
         body = re.search(r"<content:encoded><!\[CDATA\[(.*?)\]\]>", it, re.S)
         raw = body.group(1) if body else ""
         if not raw:  # Blogger and other feeds put the article in <description>, escaped or in CDATA
