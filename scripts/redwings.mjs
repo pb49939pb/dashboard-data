@@ -9,6 +9,7 @@ import { startRun, hostOf } from "./runlog.mjs";
 import { buildPlayers } from "./players.mjs";
 import { buildStyles } from "./style.mjs";
 import { buildLines } from "./lines.mjs";
+import { statsAll } from "./nhlStats.mjs"; // the stats API pages at 100 rows (2026-12-07)
 
 const run = startRun("nightly-build");
 const notes = {};
@@ -160,7 +161,7 @@ async function loadModel() {
   if (m.gbm) { m.trained_on = m.gbm.trained_on; m.test = m.gbm.test; }
   m.hands = {};
   for (const s of [String(Number(season.slice(0, 4)) - 1) + season.slice(0, 4), season]) {
-    const r = await get(`https://api.nhle.com/stats/rest/en/skater/bios?isAggregate=false&isGame=false&limit=-1&cayenneExp=seasonId=${s}`).catch(() => null);
+    const r = await statsAll(`https://api.nhle.com/stats/rest/en/skater/bios?isAggregate=false&isGame=false&cayenneExp=seasonId=${s}`, get).catch(() => null);
     for (const p of r?.data || []) if (p.shootsCatches) m.hands[p.playerId] = p.shootsCatches;
   }
   run.check(Object.keys(m.hands).length > 500, "Shooter handedness (for off-wing shots)", `${Object.keys(m.hands).length} players`);

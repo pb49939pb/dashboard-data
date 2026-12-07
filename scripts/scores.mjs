@@ -9,6 +9,7 @@ import { refreshStandings } from "./currentStandings.mjs";
 import { readFile } from "node:fs/promises";
 import { openStore } from "./store.mjs";
 import { buildRecap, RECAP_VERSION } from "./recap.mjs";
+import { statsAll } from "./nhlStats.mjs"; // the stats API pages at 100 rows (2026-12-07)
 
 const UA = { "User-Agent": "hockey-lab/1.0 (personal, non-commercial)" };
 // The NHL's day runs on Eastern time: a 10 PM Pacific game is still "today" there
@@ -188,7 +189,7 @@ async function loadModel() {
   m.hands = {};
   const season = days.flatMap((d) => d.games).find((g) => g.season)?.season || "20262027";
   for (const s of [String(Number(season.slice(0, 4)) - 1) + season.slice(0, 4), season]) {
-    const r = await fetch(`https://api.nhle.com/stats/rest/en/skater/bios?isAggregate=false&isGame=false&limit=-1&cayenneExp=seasonId=${s}`, { headers: UA }).then((x) => x.json()).catch(() => null);
+    const r = await statsAll(`https://api.nhle.com/stats/rest/en/skater/bios?isAggregate=false&isGame=false&cayenneExp=seasonId=${s}`, (u) => fetch(u, { headers: UA }).then((x) => x.json())).catch(() => null);
     for (const p of r?.data || []) if (p.shootsCatches) m.hands[p.playerId] = p.shootsCatches;
   }
   return (model = m);

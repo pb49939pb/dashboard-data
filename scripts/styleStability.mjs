@@ -12,13 +12,14 @@ import { readFile, readdir, writeFile } from "node:fs/promises";
 import { gunzipSync } from "node:zlib";
 import { scoreGame } from "./league.mjs";
 import { fingerprints, kmeans, OFF, DEF } from "./style.mjs";
+import { statsAll } from "./nhlStats.mjs"; // the stats API pages at 100 rows (2026-12-07)
 
 const dir = process.env.HOCKEY_CACHE, seasons = process.argv.slice(2);
 const model = JSON.parse(await readFile("model/xg_logit.json", "utf8"));
 model.gbm = JSON.parse(await readFile("model/xg_gbm.json", "utf8"));
 model.hands = {};
 for (const s of seasons) {
-  const r = await fetch(`https://api.nhle.com/stats/rest/en/skater/bios?isAggregate=false&isGame=false&limit=-1&cayenneExp=seasonId=${s}`, { headers: { "user-agent": "pat-dashboard (personal, low volume)" } }).then((x) => x.json());
+  const r = await statsAll(`https://api.nhle.com/stats/rest/en/skater/bios?isAggregate=false&isGame=false&cayenneExp=seasonId=${s}`, (u) => fetch(u, { headers: { "user-agent": "pat-dashboard (personal, low volume)" } }).then((x) => x.json()));
   for (const p of r.data || []) if (p.shootsCatches) model.hands[p.playerId] = p.shootsCatches;
 }
 const bySeason = {}, files = await readdir(dir);

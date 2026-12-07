@@ -8,6 +8,7 @@ import { buildLeague } from "./league.mjs";
 import { buildPlayers } from "./players.mjs";
 import { buildStyles } from "./style.mjs";
 import { buildLines } from "./lines.mjs";
+import { statsAll } from "./nhlStats.mjs"; // the stats API pages at 100 rows (2026-12-07)
 import { teamRatings, schedulesAndDivisions } from "./sim.mjs";
 
 const season = process.argv[2];
@@ -26,7 +27,7 @@ const model = JSON.parse(await readFile("model/xg_logit.json", "utf8"));
 model.gbm = JSON.parse(await readFile("model/xg_gbm.json", "utf8"));
 model.trained_on = model.gbm.trained_on; model.test = model.gbm.test;
 model.hands = {};
-for (const s of [`${y0 - 1}${y0}`, season]) for (const p of (await get(`https://api.nhle.com/stats/rest/en/skater/bios?isAggregate=false&isGame=false&limit=-1&cayenneExp=seasonId=${s}`)).data || []) if (p.shootsCatches) model.hands[p.playerId] = p.shootsCatches;
+for (const s of [`${y0 - 1}${y0}`, season]) for (const p of (await statsAll(`https://api.nhle.com/stats/rest/en/skater/bios?isAggregate=false&isGame=false&cayenneExp=seasonId=${s}`, get)).data || []) if (p.shootsCatches) model.hands[p.playerId] = p.shootsCatches;
 const saModel = JSON.parse(await readFile("model/xg_sa.json", "utf8"));
 
 await mkdir(out, { recursive: true });
