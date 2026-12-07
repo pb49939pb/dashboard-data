@@ -7,6 +7,7 @@ import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { gunzipSync } from "node:zlib";
 import { gameShots, xg } from "./shots.mjs";
 import { shiftIndex } from "./lines.mjs";
+import { nhlStatsAll } from "./nhlStats.mjs";
 
 const KIND = { goal: "g", "shot-on-goal": "s", "missed-shot": "m", "blocked-shot": "b" };
 const FORMAT = 5; // bump when the compact shot record changes, so cached games are rebuilt
@@ -187,8 +188,8 @@ function aggregate(games, saLookup) {
 /** Quality starts from game logs: a start with save % at least the league average (or ≥ .885 on 20 shots or fewer).
  * Really bad starts: save % under .850. */
 async function qualityStarts(season, get) {
-  const url = `https://api.nhle.com/stats/rest/en/goalie/summary?isAggregate=false&isGame=true&limit=-1&cayenneExp=seasonId=${season}%20and%20gameTypeId=2`;
-  const rows = (await get(url).catch(() => null))?.data || [];
+  const url = `https://api.nhle.com/stats/rest/en/goalie/summary?isAggregate=false&isGame=true&cayenneExp=seasonId=${season}%20and%20gameTypeId=2`;
+  const rows = (await nhlStatsAll(url, get).catch(() => null))?.data || []; // every page (nhlStats.mjs)
   if (!rows.length) return null; // the stats API failed: leave quality starts out so stored values are kept
   const sa = rows.reduce((n, r) => n + (r.shotsAgainst || 0), 0), ga = rows.reduce((n, r) => n + (r.goalsAgainst || 0), 0);
   const lg = sa ? 1 - ga / sa : 0.9;
@@ -283,7 +284,7 @@ export async function buildLeague({ season, get, nhl, model, loadPrevious, cache
   }
   const games = [...known.values()].sort((a, b) => a.id - b.id);
   // official scoring (goals, assists, points) for every skater, from the NHL stats API
-  const summ = (await get(`https://api.nhle.com/stats/rest/en/skater/summary?isAggregate=true&isGame=false&limit=-1&cayenneExp=seasonId=${season}%20and%20gameTypeId=2`).catch(() => null))?.data || [];
+  const summ = (await nhlStatsAll(`https://api.nhle.com/stats/rest/en/skater/summary?isAggregate=true&isGame=false&cayenneExp=seasonId=${season}%20and%20gameTypeId=2`, get).catch(() => null))?.data || []; // every page (nhlStats.mjs)
   const scoring = new Map(summ.map((r) => [r.playerId, { g: r.goals, a: r.assists, pts: r.points, pm: r.plusMinus, ppp: r.ppPoints, toi: r.timeOnIcePerGame, gpOff: r.gamesPlayed }]));
   const sa = shooterAware(games, saModel);
   const agg = aggregate(games, sa);
