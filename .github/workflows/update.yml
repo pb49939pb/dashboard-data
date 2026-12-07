@@ -18,7 +18,6 @@ on:
       - "**/*.md"
       - "scripts/*.test.mjs"
       - "scripts/fixtures/**"
-      - ".github/workflows/capwages.yml"
       - ".github/workflows/trades.yml"
       - ".github/workflows/season.yml"
       - ".github/workflows/live.yml"
@@ -91,14 +90,6 @@ jobs:
       - name: Contract news
         if: steps.hour.outputs.skip != 'true'
         run: python scripts/contracts.py --recent || echo "contract news check failed; stored contracts are kept"
-      # CapWages (licensed API): fail-closed import into owner-only capwages/*; prints counts only (this log is public)
-      - name: CapWages contracts and cap
-        if: steps.hour.outputs.skip != 'true'
-        env:
-          CAPWAGES_API_KEY: ${{ secrets.CAPWAGES_API_KEY }}
-          CAPWAGES_API_USER: ${{ secrets.CAPWAGES_API_USER }}
-          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
-        run: node --test scripts/capwages.test.mjs && node scripts/capwages.mjs || echo "CapWages import didn't publish; the previous import keeps serving (see the Admin page)"
       - name: Trade block from the news
         run: python scripts/block.py || echo "trade block scan failed; last night's list is kept"
       # NHL player pages (cached a week): prospects' scoring for team assets, milestone watch, career achievements
@@ -130,9 +121,12 @@ jobs:
         run: node scripts/invariants.mjs || echo "some data checks failed; see the Admin page"
       - name: Man-games lost to injury
         if: steps.hour.outputs.skip != 'true'
-        env:
-          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}  # CapWages roster status (capwages/live)
         run: node scripts/injuries.mjs || echo "injury build failed; last night's numbers are kept"
+      # The public cap table (replaced the CapWages import 2026-12-07): the contracts list + tonight's NHL rosters
+      # (from injuries.mjs) -> cap hits by season and each team's cap count. Prints counts only (this log is public).
+      - name: Cap table
+        if: steps.hour.outputs.skip != 'true'
+        run: node --test scripts/capTable.test.mjs && node scripts/capTable.mjs || echo "cap table not built; last night's is kept"
       - name: Player career achievements
         if: steps.hour.outputs.skip != 'true'
         run: node scripts/buildCareerAchievements.mjs || echo "career achievements failed; previous publication retained"

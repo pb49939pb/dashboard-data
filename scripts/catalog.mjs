@@ -44,11 +44,12 @@ export const CATALOG = {
       outputs: [{ doc: "hockey/contracts", pages: ["Hockey Lab · Cap & trades"] }],
     },
     {
-      id: "capwages", name: "CapWages contracts and cap", schedule: "Every night, after contract news (update.yml); at most once a day", script: "scripts/capwages.mjs",
+      id: "capTable", name: "Cap table", schedule: "Every night, after the NHL rosters (update.yml)", script: "scripts/capTable.mjs",
       sources: [
-        { name: "CapWages API (licensed)", host: "capwages.com", what: "cap hits, terms, clauses, buyouts and retained salary for every NHL player; game-day lineups" },
+        { name: "Contracts list (contracts.py: NHL.com, ProHockeyRumors, Wikipedia, cited corrections)", host: "patrickreidbaldwin.com", what: "cap hits, terms, extensions" },
+        { name: "NHL web API rosters (via injuries.mjs)", host: "api-web.nhle.com", what: "who is on each NHL roster tonight" },
       ],
-      outputs: [{ doc: "capwages/live/teams/* (owner-only)", pages: ["Hockey Lab · Trade explorer cap check (pending)"] }],
+      outputs: [{ doc: "hockey/capTable (public)", pages: ["Hockey Lab · Cap & trades", "Trade explorer cap check", "Contract lines", "Team cap space"] }],
     },
     {
       id: "trade-block", name: "Trade block from the news", schedule: "Every night, after contract news (update.yml)", script: "scripts/block.py",

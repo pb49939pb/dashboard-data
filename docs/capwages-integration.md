@@ -1,3 +1,8 @@
+> **Retired 2026-12-07.** The owner is cancelling the CapWages subscription. The importer, its tests, the export script and
+> the `CapWages` workflow are removed; cap data now comes from the public cap table (`scripts/capTable.mjs`, see
+> product-spec.md "Cap data from public contract reports"). The stored `capwages/*` data in Firestore and the local
+> research copies are deleted within 14 days of the subscription ending. This page stays as the record of the integration.
+
 # CapWages API integration: bring the full cap picture into The Other Score
 
 Audience: the coding agent building this. Everything below was verified by live calls against the API on Oct 16, 2026. Sample payloads are in ./fixtures/.
