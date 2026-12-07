@@ -14,6 +14,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { careerLanding } from "./careerLanding.mjs";
 import { prospectExpected } from "./prospectValue.mjs";
+import { nhlStatsAll } from "./nhlStats.mjs";
 
 const UA = { "User-Agent": "hockey-lab/1.0 (+https://patrickreidbaldwin.com/hockey; personal, non-commercial)" };
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -147,7 +148,7 @@ const hands = {};
 const prevSeason = `${Number(season.slice(0, 4)) - 1}${season.slice(0, 4)}`;
 for (const s of [prevSeason, season]) {
   await pause(600);
-  const r = await fetch(`https://api.nhle.com/stats/rest/en/skater/bios?isAggregate=false&isGame=false&limit=-1&cayenneExp=seasonId=${s}`, { headers: UA }).then((x) => (x.ok ? x.json() : null)).catch(() => null);
+  const r = await nhlStatsAll(`https://api.nhle.com/stats/rest/en/skater/bios?isAggregate=false&isGame=false&cayenneExp=seasonId=${s}`).catch(() => null);
   for (const p of r?.data || []) if (p.shootsCatches) hands[p.playerId] = p.shootsCatches;
 }
 // last season's finish (for team phases early in a season, when this season's projection is mostly a prior)
