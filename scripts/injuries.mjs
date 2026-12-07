@@ -21,12 +21,9 @@ const arg = process.argv.indexOf("--season"), only = arg > 0 ? process.argv[arg 
 
 const league = await readJson("public/hockey/league.json");
 const pv = (await readJson("model/playerValue.json")) || { players: [] };
-// CapWages roster status (public capwages/live, nightly): tells injured reserve from the minors for players who are out
-// now (the NHL roster feed can't). Missing = the older "off-roster" label stands.
-// Read with the service account: with App Check enforced, Firestore refuses plain REST requests that don't come from the site.
-const cwDoc = await (async () => { const store = await (await import("./store.mjs")).openStore(); return store ? store.read("capwages/live") : null; })().catch(() => null);
-const cwStatus = cwDoc ? new Map(cwDoc.players.map((x) => [Number(x.id), x.hits?.[0] == null && x.lastDeal ? "Unsigned" : x.s])) : null;
-const REASON = { IR: "injured reserve", LTIR: "long-term injured reserve", SOIR: "injured reserve", SEIR: "injured reserve", Minor: "in the minors", Loan: "on loan", Suspended: "suspended", Unsigned: "unsigned (no contract this season)" };
+// Why a player who's out is out: "off-roster" = signed with the team but missing from its roster feed (injured reserve or
+// the minors), "not-dressing" = on the roster but not playing (a scratch or an injury). CapWages' roster status told
+// injured reserve from the minors until 2026-12-07; the public sources can't, so the label stays general.
 const pvById = new Map(pv.players.map((p) => [p.id, p]));
 const current = String(league.season), season = only || current;
 const prevOf = (s) => `${Number(s.slice(0, 4)) - 1}${s.slice(0, 4)}`;
@@ -155,8 +152,7 @@ async function build(s) {
         pts: +(missed * ppg).toFixed(1), wins: +(missed * wpg).toFixed(2), out: counted.some((r) => r.ongoing), stretches: counted, ppgEstimated: !ppgSeen.has(id) && p.group !== "G",
         // why he's out now, as far as rosters can tell (no confirmed-injury source): off the NHL roster but still signed
         // = injured reserve or the minors; on the roster but not dressing = scratch, day-to-day or illness
-        ...(counted.some((r) => r.ongoing) ? { status: offRosterIds.has(id) ? "off-roster" : roster[t]?.has(id) ? "not-dressing" : "unknown",
-          ...(cwStatus?.get(id) && REASON[cwStatus.get(id)] ? { reason: REASON[cwStatus.get(id)], cwStatus: cwStatus.get(id) } : {}) } : {}) });
+        ...(counted.some((r) => r.ongoing) ? { status: offRosterIds.has(id) ? "off-roster" : roster[t]?.has(id) ? "not-dressing" : "unknown" } : {}) });
     }
     rows.sort((a, b) => b.wins - a.wins || b.pts - a.pts);
     out[t] = { gp: n, mgl: rows.reduce((a, r) => a + r.missed, 0), ptsLost: +rows.reduce((a, r) => a + r.pts, 0).toFixed(1), winsLost: +rows.reduce((a, r) => a + r.wins, 0).toFixed(2), players: rows };

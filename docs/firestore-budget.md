@@ -78,7 +78,7 @@ The daily cap ($0.167) covers roughly 2,900 new visits past the free amount. Adm
 - On localhost the SDK prints a debug token. Add it under App Check › Manage debug tokens to use the live database
   while developing.
 - Data jobs use the service account, which App Check doesn't apply to. The injuries job used to read `capwages/live`
-  over public REST and now reads it with the service account. today.mjs's public-REST fallback only runs without the
+  (retired 2026-12-07) over public REST, then with the service account. today.mjs's public-REST fallback only runs without the
   service account.
 - Enforcement for Cloud Firestore: turn it on in the console once its metrics show nearly all requests verified.
   After that, an unverified request is refused before it's billed.

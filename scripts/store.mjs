@@ -99,7 +99,7 @@ const store = {
     return true;
   },
   /** Write many small documents (games), skipping ones already stored unchanged. Never deletes. */
-  /** Delete a collection and everything under it (one operation, e.g. CapWages data when the subscription ends). */
+  /** Delete a collection and everything under it (one operation, e.g. the CapWages data when the subscription ended). */
   async dropTree(path) {
     if (db.docs) { let n = 0; for (const k of [...db.docs.keys()]) if (k === path || k.startsWith(path + "/")) { db.docs.delete(k); n++; } return n; }
     const ref = db.collection(path); let n = 0;
