@@ -79,7 +79,7 @@ async function want(date, isToday) {
   fetched++;
   const games = await day(date);
   // keep what we knew: predictions (frozen at puck drop) and recap status
-  for (const g of games) { const o = old?.games.find((x) => x.id === g.id); if (o) for (const k of ["pred", "recapAt", "recapFinal", "recapV", "live", "trail", "logged"]) if (o[k] !== undefined) g[k] = o[k]; }
+  for (const g of games) { const o = old?.games.find((x) => x.id === g.id); if (o) for (const k of ["pred", "recapAt", "recapFinal", "recapV", "chances", "live", "trail", "logged"]) if (o[k] !== undefined) g[k] = o[k]; }
   return { date, checkedAt: new Date().toISOString(), games };
 }
 const days = [await want(yesterday, false), await want(today, true), await want(tomorrow, true)];
@@ -226,6 +226,9 @@ for (const d of days) for (const g of d.games) {
   try {
     const r = await makeRecap(g.id, g.season || "20262027", g.pred || null);
     g.recapAt = r.updatedAt; g.recapFinal = r.final; g.recapV = RECAP_VERSION; recaps++;
+    // the site's Tonight page shows each final beside its score by the chances (product review, 2026-12-13): two
+    // numbers and a share carried here, so the page needn't read every recap (~34 KB each) to draw a dozen tiles
+    if (r.totals?.xg) g.chances = { xg: r.totals.xg.map((x) => Math.round(x * 100) / 100), replay: r.deserved == null ? null : Math.round(r.deserved * 1000) / 1000 };
   } catch (e) { console.log(`recap ${g.id} failed: ${e.message}`); }
 }
 // backfill: this season's earlier games, oldest first, a few per run (season context needs them in order)
