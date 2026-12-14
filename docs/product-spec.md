@@ -32,7 +32,7 @@ Its promise is that every number names its source and date, and every model is t
 ## 4. Features
 
 ### Site structure (2026-12-13)
-Four public tabs: **Tonight** (the front door, #overview), **Teams**, **Players** and **League**; signed-in readers also have **Feed**. The owner has a fifth, **Lab** (#desk, #office, #coaches, #ideas, #admin, with a pill row between its pages; it opens on the last Lab page used). Bug testers get "Report a bug" and the read-only Admin account gets Admin. **How it works** (#model) and the **Question library** (#questions) are footer links. Old links still land: #tonight opens Tonight, #cap opens the Team desk, and a visitor following #coaches or #office lands on that section of Teams. A team's colors tint only the pages about one team, and only once a team is picked.
+Four public tabs: **Tonight** (the front door, #overview), **Teams**, **Players** and **League**; signed-in readers also have **Feed**. The owner has a fifth, **Lab** (#desk, #office, #coaches, #classic, #ideas, #admin, with a pill row between its pages; it opens on the last Lab page used). Bug testers get "Report a bug" and the read-only Admin account gets Admin. **How it works** (#model) and the **Question library** (#questions) are footer links. Old links still land: #tonight opens Tonight, #cap opens the Team desk, and a visitor following #coaches or #office lands on that section of Teams. A team's colors tint only the pages about one team, and only once a team is picked.
 
 ### Tonight (the front door, 2026-12-13; was Overview)
 One question answered first: what happened last night, and what's on tonight. It opens with the date, the strapline ("The game has a final score. It doesn't have a final explanation.") and a ★ team chip, then the **Today** headline rows, then:
@@ -134,6 +134,12 @@ The desk holds the team cap hub, the Explore trades card and the franchise sandb
 - **Draft:** draft yield vs expected by pick, best draft picks and what a pick slot is worth (outcome ranges).
 - **Trades and pickups:** best pickups (pro scouting), and best and worst trades (realized WAR for the acquiring team).
 - **Age of scoring.**
+
+### Classic pages (the owner's Lab since 2026-12-13)
+Nothing from before the redesign was deleted. #classic lists every page the site had before 2026-12-13 (also in the phone's More menu under Owner).
+- **As they were:** #classic/overview and #classic/teams draw the old Overview and the old six-section team report with the same live code and today's data, with a banner that links back to the list. The Overview keeps yesterday's games, the Show predicted winners switch, pre-game odds, In models tags, projected-points chips, the question of the day with More from Today, standings and bracket, and More from the league. The team report keeps At a glance, Performance, Roster (with age of scoring and man-games lost), Cap & trades, Style & strategy (shot maps open), Outlook (trade explorer, franchise sandbox), every section open, every source line and the How we measure row.
+- **Moved, linked:** Players, Cap & trades (Team desk), Coaches, Front office, Model (How it works) and Questions (Question library).
+- **Visitors:** a classic link opens the new page. Cards saved to the Feed from the old pages still show there.
 
 ### How it works (public; the Model tab before 2026-12-13, now a footer link)
 The page opens with the six explainers (expected goals, wins above replacement, how we rate forwards, defensemen and goalies, trade values) that used to be a button row under every page.
