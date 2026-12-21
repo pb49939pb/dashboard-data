@@ -121,15 +121,17 @@ const store = {
     }
     const refs = docs.map((d) => db.doc(d.path));
     const existing = refs.length ? await db.getAll(...refs) : []; ops.reads += refs.length;
-    let batch = db.batch(), n = 0, written = 0;
+    // 2026-12-21: a batch also closes at ~8 MB (Firestore refuses a commit over 10 MB: "write too big"); 400 game
+    // documents passed that the night every game changed at once (the goalie lines were added)
+    let batch = db.batch(), n = 0, bytes = 0, written = 0;
     for (let i = 0; i < docs.length; i++) {
       const prev = existing[i].exists ? JSON.parse(existing[i].data().json) : null;
       const merged = prev && !replace ? merge(prev, docs[i].data) : docs[i].data;
       const json = JSON.stringify(merged), h = hash(json);
       if (existing[i].exists && existing[i].data().hash === h) continue;
       batch.set(refs[i], { json, hash: h, updatedAt: new Date().toISOString(), ...(docs[i].fields || {}) });
-      written++; writes++; ops.writes++;
-      if (++n === 400) { await batch.commit(); batch = db.batch(); n = 0; }
+      written++; writes++; ops.writes++; bytes += Buffer.byteLength(json) + 200;
+      if (++n === 400 || bytes > 8_000_000) { await batch.commit(); batch = db.batch(); n = 0; bytes = 0; }
     }
     if (n) await batch.commit();
     if (index && docs.length) { // remember what came in, for tomorrow's skip
