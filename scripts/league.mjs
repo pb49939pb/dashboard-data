@@ -202,7 +202,7 @@ async function qualityStarts(season, get) {
     if (sv >= lg || (r.shotsAgainst <= 20 && sv >= 0.885)) b.qs++;
     if (sv < 0.85) b.rbs++;
   }
-  return { leagueSv: Math.round(lg * 1000) / 1000, by, official: officialGoalieRates(rows) };
+  return { leagueSv: Math.round(lg * 1000) / 1000, by, official: officialGoalieRates(rows), rows };
 }
 
 export { scoreGame };
@@ -289,6 +289,20 @@ export async function buildLeague({ season, get, nhl, model, loadPrevious, cache
   const sa = shooterAware(games, saModel);
   const agg = aggregate(games, sa);
   const qs = await qualityStarts(season, get);
+  // each game's official goalie lines (the NHL's per-game goalie rows, checked against the boxscores on 2026-12-21: starts,
+  // decisions, shots, goals and ice time all match), for the team report's Goaltending Picture. Our play-by-play shot
+  // counts and the minutes we could infer differ from the official ones in about 1 game in 3 (pulled goalies, relief).
+  // gk: [[goalieId, side (0 home / 1 away), started (1/0), decision ("W" | "L" | "O" | ""), shots against, goals against,
+  //       seconds in net]]. A night the stats API fails keeps each stored game's lines.
+  if (qs?.rows?.length) {
+    const lines = new Map();
+    for (const r of qs.rows) {
+      const g = known.get(r.gameId); if (!g) continue;
+      const side = r.teamAbbrev === g.home ? 0 : r.teamAbbrev === g.away ? 1 : null; if (side === null) continue;
+      (lines.get(r.gameId) || lines.set(r.gameId, []).get(r.gameId)).push([r.playerId, side, r.gamesStarted ? 1 : 0, r.wins ? "W" : r.losses ? "L" : r.otLosses ? "O" : "", r.shotsAgainst ?? 0, r.goalsAgainst ?? 0, r.timeOnIce ?? 0]);
+    }
+    for (const g of games) if (lines.has(g.id)) g.gk = lines.get(g.id).sort((a, b) => a[1] - b[1] || b[2] - a[2]);
+  }
   for (const k of agg.skaters) { const x = scoring.get(k.id); if (x) Object.assign(k, { assists: x.a, points: x.pts, plusMinus: x.pm, ppPoints: x.ppp, toiGp: x.toi ? Math.round(x.toi / 6) / 10 : null, gpOfficial: x.gpOff }); }
   for (const gk of qs ? agg.goalies : []) {
     const q = qs.by[gk.id];
