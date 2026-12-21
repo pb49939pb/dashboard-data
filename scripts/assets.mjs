@@ -26,6 +26,8 @@ const TEAMS = { ANA: "Anaheim Ducks", BOS: "Boston Bruins", BUF: "Buffalo Sabres
   WSH: "Washington Capitals", WPG: "Winnipeg Jets" };
 const ALIASES = { "Montréal Canadiens": "MTL", "Utah Hockey Club": "UTA", "Utah": "UTA", "Utah Mammoth": "UTA", "St Louis Blues": "STL" };
 const abbrevOf = (name) => Object.entries(TEAMS).find(([, n]) => n === name)?.[0] || ALIASES[name] || null;
+// "Florida", "Tampa Bay", "Rangers": a team named by city or nickname in a pick condition (null if it fits none or several)
+const shortAbbrev = (name) => { const hits = Object.entries(TEAMS).filter(([, n]) => n.startsWith(name + " ") || n.endsWith(" " + name)); return hits.length === 1 ? hits[0][0] : abbrevOf(name); };
 const ROUNDS = { first: 1, second: 2, third: 3, fourth: 4, fifth: 5, sixth: 6, seventh: 7 };
 const plain = (w) => w.replace(/<ref[^>]*\/>|<ref[^>]*>[\s\S]*?<\/ref>/g, "").replace(/\{\{efn[\s\S]*?\}\}/g, "").replace(/\{\{[^{}]*\}\}/g, "")
   .replace(/\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/g, "$1").replace(/'''?/g, "").replace(/\s+/g, " ").trim();
@@ -57,6 +59,20 @@ async function wikiDraft(year) {
       const sentence = plain(listCommas(item.replace(/^#\s*/, ""))).split(/(?<=\.)\s/)[0];
       traded.push({ year, round: ROUNDS[m[2]], original, owner, conditional, note: clip(sentence.replace(/\b(\w+s)'s\b/g, "$1'"), 320) }); // "Panthers's" -> "Panthers'"
     }
+    // 2026-12-21: the "Unresolved conditional draft picks" section is a table (Round | Team receiving | Team granting |
+    // Condition | Further notes), not "will go to" lines, so conditional picks (e.g. MTL's 2027 1st to DET in the Larkin
+    // trade) were missed. Read its rows too; a row already read from the lists keeps that reading.
+    if (unresolved) for (const row of text.split(/\n\|-[^\n]*/).slice(1)) {
+      const cells = row.split(/\n\|(?![-}])/).slice(1).map((c) => c.replace(/^\s*[a-z]+="[^"]*"\s*\|/i, "").trim());
+      if (cells.length < 4) continue;
+      const cond = plain(cells[3]);
+      if (/\b(better|best|worse|worst|earliest|latest) of\b/i.test(cond)) continue; // one of several picks: which is unknown
+      const named = /receive (?:the )?([A-Z][\w.]*(?: [A-Z][\w.]*)*?)(?:'s|') (?:own )?(?:first|second|third|fourth|fifth|sixth|seventh)[- ]round pick/.exec(cond)?.[1];
+      const round = Number(plain(cells[0])), owner = abbrevOf(plain(cells[1])), original = (named && shortAbbrev(named)) || abbrevOf(plain(cells[2]));
+      if (!(round >= 1 && round <= 7) || !owner || !original || traded.some((t) => t.round === round && t.original === original)) continue;
+      const note = [cells[3], cells[4]].filter(Boolean).map((c) => plain(listCommas(c))).join(" ");
+      traded.push({ year, round, original, owner, conditional: true, fromTable: true, condition: cond, note: clip(note.replace(/\b(\w+s)'s\b/g, "$1'"), 320) });
+    }
   }
   return { page, traded };
 }
@@ -75,6 +91,9 @@ for (const y of years) {
   const { page, traded } = await wikiDraft(y);
   pages.push({ year: y, page: `https://en.wikipedia.org/wiki/${page}`, traded: traded.length });
   for (const tp of traded) {
+    // a conditional pick's fallback year ("…in 2028 if the Canadiens' first-round pick in 2027 is within the top ten")
+    // is the same pick as last year's row, not a second one: count it once, in the earlier draft
+    if (tp.fromTable && new RegExp(`\\b${tp.year - 1}\\b`).test(tp.condition) && picks.some((x) => x.year === tp.year - 1 && x.round === tp.round && x.original === tp.original && x.owner === tp.owner && x.conditional)) continue;
     const p = picks.find((x) => x.year === tp.year && x.round === tp.round && x.original === tp.original);
     if (p) Object.assign(p, { owner: tp.owner, conditional: tp.conditional, note: tp.note });
   }
