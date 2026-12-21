@@ -136,6 +136,35 @@ for (const t of empty) {
   }
 }
 
+// rights that changed hands (2026-12-21): an unsigned draftee traded before he signs (Michael Hage, MTL's 2024 pick, to
+// DET in the Larkin trade) drops off his old team's NHL prospect list and, when the new team's list is empty or lags,
+// shows up nowhere, or under the team that drafted him. His NHL player page names the team that holds him now, so every
+// recent draftee who isn't on an NHL prospect list and isn't an NHL regular is checked there and filed under that team.
+const onNhlList = new Set(prospects.filter((p) => p.source === "nhl").map((p) => normName(p.name)));
+// draft history only has NHL ids for players who have played there, so unsigned draftees are found by name in the NHL's
+// player search (current team included), and a move is only made once his player page confirms the same draft slot
+const rightsChecks = draft.picks.filter((x) => x.year >= firstDraft - 5 && x.name && !onNhlList.has(normName(x.name)) && !(x.id && established.has(Number(x.id))));
+let rightsMoved = 0;
+for (const x of rightsChecks) {
+  await pause(200);
+  const hits = await fetch(`https://search.d3.nhle.com/api/v1/search/player?culture=en-us&limit=5&q=${encodeURIComponent(x.name)}`, { headers: UA }).then((r) => (r.ok ? r.json() : [])).catch(() => []);
+  const same = (hits || []).filter((h) => normName(h.name) === normName(x.name) && TEAMS[h.teamAbbrev] && h.teamAbbrev !== x.team);
+  for (const h of same) {
+    await pause(200);
+    const L = await fetch(`https://api-web.nhle.com/v1/player/${h.playerId}/landing`, { headers: UA }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    const dd = L?.draftDetails, holder = L?.currentTeamAbbrev, id = Number(h.playerId);
+    if (!dd || dd.year !== x.year || dd.overallPick !== x.overall || !TEAMS[holder] || holder === x.team || established.has(id)) continue;
+    const born = Number(String(L.birthDate || "").slice(0, 4)) || null;
+    if (born && thisYear - born >= 25) continue;
+    const entry = { id, name: `${L.firstName?.default || ""} ${L.lastName?.default || ""}`.trim(), team: holder, pos: L.position || null, born,
+      draftYear: x.year, draftOverall: x.overall, draftedBy: x.team, source: "nhl", rightsVia: "NHL player page (current team)" };
+    const have = prospects.find((p) => p.id === id || p.id === `d${x.year}-${x.overall}`);
+    if (have) Object.assign(have, entry); else prospects.push(entry);
+    rightsMoved++;
+  }
+}
+console.log(`prospect rights: ${rightsChecks.length} draftees not on an NHL prospect list checked; ${rightsMoved} held by a team other than the one that drafted them`);
+
 // production: slot + scoring since the draft (skaters on the NHL's list with a draft slot)
 const prospectModel = JSON.parse(await readFile("model/prospects.json", "utf8").catch(() => "null"));
 let scored = 0;
