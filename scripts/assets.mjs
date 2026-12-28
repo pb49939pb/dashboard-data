@@ -99,6 +99,15 @@ for (const y of years) {
   }
   await pause(1500);
 }
+// hand-entered picks from official announcements (data/pickFixes.json, 2026-12-28), e.g. MTL's 2029 1st to DET: used only
+// while Wikipedia says nothing about that pick (still with its original team, no note)
+const pickFixes = JSON.parse(await readFile("data/pickFixes.json", "utf8").catch(() => '{"picks":[]}')).picks;
+for (const x of pickFixes) {
+  const p = picks.find((q) => q.year === x.year && q.round === x.round && q.original === x.original);
+  if (!p || !TEAMS[x.owner]) continue;
+  if (p.note || p.owner !== p.original) { console.log(`pick fix not needed, Wikipedia lists it: ${x.year} R${x.round} ${x.original}`); continue; }
+  Object.assign(p, { owner: x.owner, conditional: !!x.conditional, note: x.note, source: x.source });
+}
 
 // prospects
 const draftOf = new Map(draft.picks.filter((p) => p.id).map((p) => [Number(p.id), { year: p.year, overall: p.overall, round: p.round, by: p.team }]));
@@ -223,6 +232,6 @@ const market = await marketOdds().catch(() => null);
 
 const out = { builtAt: new Date().toISOString(), season, draftYears: years, picks, prospects, wikiPages: pages, prospectFallback: empty, hands, prevSeason, prevStandings, market,
   curve: draft.curve.map((c) => [c.overall, c.war]), curveWindow: draft.window,
-  sources: { picks: "Wikipedia NHL entry draft articles (CC BY-SA), traded picks", prospects: "NHL prospects (api-web.nhle.com) + Hockey Lab draft history" } };
+  sources: { picks: "Wikipedia NHL entry draft articles (CC BY-SA), traded picks; official team announcements for picks not listed there yet", prospects: "NHL prospects (api-web.nhle.com) + Hockey Lab draft history" } };
 await writeFile("public/hockey/assets.json", JSON.stringify(out));
 console.log(`assets: ${Object.keys(hands).length} skater hands, last season ${prevStandings ? "found" : "missing"}, market odds ${market ? `${Object.keys(market.playoffs).length} teams` : "missing"}; ${picks.filter((p) => p.owner !== p.original).length} traded picks (${pages.map((p) => `${p.year}: ${p.traded}`).join(", ")}), ${prospects.length} prospects (${scored} valued with scoring since the draft); fallback for ${empty.join(", ") || "none"}`);
