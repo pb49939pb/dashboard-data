@@ -1,0 +1,30 @@
+# About hourly: copy the site owner's Simulator Golf Tour results into Firestore for Golf Sim's Tournaments tab.
+# This repo is public: whose results, and which tours, are set in Firestore, and the log has counts only.
+name: Golf tour
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: golf-tour
+  cancel-in-progress: false
+
+jobs:
+  tour:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: Copy tour results
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: node scripts/golfTour.mjs
