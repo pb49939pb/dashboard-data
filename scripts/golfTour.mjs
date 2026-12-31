@@ -14,6 +14,9 @@ async function get(path, mode) {
   return r.text();
 }
 
+/** Copied under 45 minutes ago. Runs you start by hand always go ahead. */
+export const fresh = (prev, now = Date.now(), event = process.env.GITHUB_EVENT_NAME) => event !== "workflow_dispatch" && !!prev?.checkedAt && now - prev.checkedAt < 45 * 60000;
+
 export async function update({ config, prev, readEvent, fetchPage = get, now = Date.now() }) {
   const { player, mode = "autoputt", tours: wanted } = config, at = (p) => fetchPage(p, mode), who = `/sgt-api/profile/${encodeURIComponent(player)}`, writes = {}, today = new Date(now).toISOString().slice(0, 10);
   const ids = P.tourIds(await at("/terms"), mode), tours = [], active = [], seen = new Map((prev?.events || []).map((e) => [e.id, e]));
@@ -73,7 +76,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   for (const { path: base } of await db.collection("apps/golf/users").listDocuments()) {
     const config = (await db.doc(`${base}/tour/config`).get()).data(); if (!config?.player || !config.tours?.length) continue;
     try {
-      const prev = await store.read(`${base}/tour/summary`), { summary, writes } = await update({ config, prev, readEvent: (id) => store.read(`${base}/tour/event-${id}`) });
+      const prev = await store.read(`${base}/tour/summary`); if (fresh(prev)) { console.log("ok: copied less than 45 minutes ago, skipped"); continue; }
+      const { summary, writes } = await update({ config, prev, readEvent: (id) => store.read(`${base}/tour/event-${id}`) });
       let n = 0; for (const [id, d] of Object.entries(writes)) if (await store.put(`${base}/tour/event-${id}`, d, {}, { replace: true })) n++;
       await store.put(`${base}/tour/summary`, summary, {}, { replace: true });
       console.log(`ok: ${summary.active.length} events on, ${summary.events.length} played, ${n} event documents changed, ${asked} pages read`);

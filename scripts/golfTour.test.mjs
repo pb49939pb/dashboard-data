@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as P from "./golfTour-lib.mjs";
-import { update } from "./golfTour.mjs";
+import { update, fresh } from "./golfTour.mjs";
 
 // Made-up players, in the site's markup.
 const rd = (x) => `<td class='round'>${x}</td>`;
@@ -51,4 +51,8 @@ test("a changed site fails instead of wiping what's saved", async () => {
   await assert.rejects(update({ config, prev: null, readEvent: none, fetchPage: site({ "/terms": "<p>new menu</p>" }).fetchPage, now }), /no tours found/);
   const old = { rows: P.board(boardHtml), cards: [], start: "2027-01-02" }, r = await update({ config, prev: { events: [], rounds: [1, 2, 3], profileAt: now }, readEvent: async () => old, fetchPage: site({ "/leaderboard/": "" , "/roundsDetail/WEB+AP": rounds([]) }).fetchPage, now });
   assert.equal(r.writes[9].rows.length, 4);
+});
+test("a recent copy is skipped, unless you start the run yourself", () => {
+  const at = (min) => ({ checkedAt: now - min * 60000 });
+  assert.equal(fresh(at(10), now, "workflow_run"), true); assert.equal(fresh(at(50), now, "schedule"), false); assert.equal(fresh(at(10), now, "workflow_dispatch"), false); assert.equal(fresh(null, now, "schedule"), false);
 });

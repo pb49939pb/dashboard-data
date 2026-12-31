@@ -1,9 +1,14 @@
-# About hourly: copy the site owner's Simulator Golf Tour results into Firestore for Golf Sim's Tournaments tab.
+# Through the day: copy the site owner's Simulator Golf Tour results into Firestore for Golf Sim's Tournaments tab.
 # This repo is public: whose results, and which tours, are set in Firestore, and the log has counts only.
 name: Golf tour
 on:
   schedule:
     - cron: "17 * * * *"
+  # GitHub starts frequent schedules only every few hours, so this also follows the other jobs.
+  # Runs within 45 minutes of the last copy stop at once (scripts/golfTour.mjs).
+  workflow_run:
+    workflows: ["Firestore budget", "Run requested jobs", "Update dashboard data", "Game night (live scores)"]
+    types: [requested, completed]
   workflow_dispatch:
 
 permissions:
